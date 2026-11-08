@@ -113,6 +113,175 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard \
 ontology_profile:=outdoor13 world:=school_parking_lot
 ```
 
+### 2.1.1 一次采集后自动比较质量预算方法
+
+2026-10-24 新增单入口，复用当日预试验的两个已保存 world 位姿。先关闭旧 Gazebo
+及键盘控制，在一个普通终端执行：
+
+```bash
+bash /home/yk/ws/src/semantic_mapping/scripts/run_quality_comparison.sh
+```
+
+程序在 P0 附近出生、预热并反馈就位，自动完成 P0 30 秒、P1 20 秒、返回 P0 90 秒，
+记录六个阶段后先关闭录包、再关闭仿真，核验实际阶段顺序/时长和话题/融合覆盖，最后
+调用现有六方法评测。时长使用仿真时间；两个转场各最多 60 秒。位置/朝向允许偏差
+为 0.07 m/0.08 rad，观察时长核验允许 1 秒录制误差。连续 2 秒的实际位姿变化用于
+停稳判断；使用 CHAMP 支持的低速侧移，在 P0/P1 间作平面反馈，不复刻旧键盘路线。
+真实位姿仅用于实验动作控制和离线参考，运行建图仍用 FAST-LIO；不属于导航验收。
+
+默认位姿输入为
+`/home/yk/ws/indoor_benchmark_runs/aws_small_house/20261024_视角预试验/config/`
+中的 `reference_pose.yaml` 和 `perturbed_pose.yaml`。输入只读，原始数据不覆盖。
+输出为场景根目录新建的 `<时间>_quality_comparison_<随机串>/`；入口显示完整路径。
+运行过程看终端、`simulation.log` 和 `record.log`；离线计算看 `comparison.log`，
+最终报告为 `comparison/README.md`，整轮状态为 `run_status.json`。
+
+默认使用既有厨房 ROI `[5.4, -0.4, -0.15, 7.8, 3.4, 1.6]` 和零量程补偿，
+配置在采集前写入 `config/protocol.json`。这是一次厨房局部表面比较，代表图像和
+几何关联仍须核验；未自动声明视觉参考通过。六方法包含完整、旧预算、无源限制、
+无界间隔及两个帧平均基线；不包含待实现的纯预算质量关闭消融。本入口不替代独立
+重复、跨实例/场景泛化或完整自然污染专项统计。
+
+`Ctrl+C` 中止本轮，程序尝试发送零速、关闭其启动的录包和仿真，并保留失败记录。
+动作/录包/阶段检查失败时不进入比较。只检查环境和保存位姿、不启动仿真可运行：
+
+```bash
+bash /home/yk/ws/src/semantic_mapping/scripts/run_quality_comparison.sh --check-only
+```
+
+脚本逻辑的离线测试与环境预检不等于 Gazebo 动作或整轮运行通过；后者以新运行的
+实际状态、日志和数据为准。
+
+### 2.1.2 自然恢复输入测试与自动判读
+
+先关闭旧仿真及键盘控制，在一个终端执行：
+
+```bash
+bash /home/yk/ws/src/semantic_mapping/scripts/run_natural_recovery_test.sh
+```
+
+此入口复用 10 月 24 日预试验，**参考和返回位置都沿原朝向后退 0.6 m**，扰动位置
+不变。新参考位姿约为 `(4.11992, 0.50247, -0.22433 rad)`，在采集前固定；希望让
+椅子更完整地进入图像，但它仍是待验证候选，不自动称为正确视角。仍采用 30/20/90
+仿真秒、原动作/停稳与超时规则，自动采集和六方法比较；原始预测与质量均不改动。
+这是新观察条件的单次输入可行性测试，不能视为原路线的独立重复。
+
+输出新建在 `/home/yk/ws/indoor_benchmark_runs/aws_small_house/<时间>_自然恢复测试_<随机串>/`。
+终端打印路径和最终判读；完整六方法报告为 `comparison/README.md`，恢复专项报告
+为 `recovery/README.md`，机器结果为 `recovery/summary.json`。
+
+专项诊断按**同一三维体素 key**统计停稳恢复起点的初始错误、有效新源、正确新源、
+首次稳定时间与最终稳定性，主要比较完整方法与仅旧质量预算。chair 为预先指定的
+可行性目标，其余类别全部保留。恢复稳定仍要求六个不同正贡献新源更新后的地图
+连续正确；输入可评价门槛预设为六个正确有效不同源。它们是两个不同条件，不能把
+得到六个正确输入直接解释为地图已恢复。
+
+| 判读代码 | 含义 |
+|---|---|
+| `NO_TARGET_REFERENCE` | 没有可用的 chair 局部参考。 |
+| `NO_COMMON_INITIAL_ERROR` | 两方法没有共同初始错误 chair 体素，不能比较纠错。 |
+| `NO_CORRECT_REOBSERVATION` | 共同错误体素没有正确有效新输入。 |
+| `CORRECT_INPUT_INSUFFICIENT` | 有正确新输入，但未达到预设六个正确新源条件。 |
+| `RECOVERY_EVALUABLE` | 至少有配对个案满足输入条件，查看实际恢复数量和时间；不代表效果通过。 |
+
+只计点云与源图像采集时间均不早于 `clear_2` 的正有效更新；不拿另一把椅子或附近
+正确体素替代原错误表面。返回转场中已纠正的错误不计入停稳后剩余错误的分母。
+零覆盖、未重新观察、没有正确输入、未恢复和恢复后回错仍保留。几何候选标签与
+代表 RGB 仍需核验，本测试也不能代替独立重复和泛化。
+
+只做环境与新候选位姿预检，不启动仿真：
+
+```bash
+bash /home/yk/ws/src/semantic_mapping/scripts/run_natural_recovery_test.sh --check-only
+```
+
+对一个已完成六方法比较的旧批次单独生成诊断，可使用新空输出目录：
+
+```bash
+cd /home/yk/ws/src/semantic_mapping
+python3 -m semantic_mapping.offline.assess_natural_recovery \
+  --run /home/yk/ws/indoor_benchmark_runs/aws_small_house/20261024_六方法对比 \
+  --output /tmp/quality_recovery_audit_new
+```
+
+### 2.1.3 手动选视角、自动记录与计算
+
+用于寻找自然错误表面能被正确重观测的条件。选择同一把厨房椅子的同一侧椅背，
+初始参考看清该表面，不利阶段仍看见它但模型误分，恢复阶段让该表面持续被预测为
+chair。模型预测仅辅助选视角，评价仍用独立几何参考；所有输入和寻找过程保留。
+这是一条手动选视角预试验，之后须冻结可用位姿再做正式重复。
+
+关闭旧 Gazebo/键盘控制后，终端 1：
+
+```bash
+bash /home/yk/ws/src/semantic_mapping/scripts/run_manual_recovery_test.sh
+```
+
+等待出现“请在终端2手动找参考视角”的提示，再在终端 2 执行：
+
+```bash
+bash /home/yk/ws/src/semantic_mapping/scripts/manual_recovery_drive.sh
+```
+
+键位为 `i` 前进、`,` 后退、`j/l` 转向、`k` 停车。初始选位最多 600 仿真秒，后面
+两次切换各最多 180 仿真秒。每次按 `k` 停车后，切回终端 1 按回车；程序确认连续
+停稳 2 仿真秒后才标记阶段，并自动观察 30/20/90 秒。计时期间勿操作方向键，看到
+下一次选位提示再移动。阶段名仍为 `clear_1/oblique/clear_2`，坐标自动保存到
+`config/manual_views.json`。只在选择阶段让键盘控制运动；程序不自动移动到预定位置。
+在等候回车时输入 `q` 回车或在终端 1 按 `Ctrl+C` 可中止，数据保留。
+收到回车应显示“已请求开始，等待实际位姿连续停稳2秒”，随后显示 `clear_1` 等阶段计时。
+后台录包和 launch 的标准输入已隔离，避免 rosbag 键盘监听抢走回车。
+若正在运行旧脚本且回车无响应：终端 2 按 `k` 后 `Ctrl+C`，终端 1 按 `Ctrl+C`
+等清理结束；在终端 1 执行 `stty sane` 恢复终端状态，然后重新运行以上两个入口。
+已有采集保留，新启动另建目录；修改文件不会自动修复已启动的旧进程。
+
+在 RViz 添加两个 Image 显示，分别选择 `/d435i/image_raw` 和
+`/segformer/color_mask`。优先关注同一块椅背是否仍可见，以及该表面是否持续为
+chair，避免用另一把椅子的正确预测替代原表面。已冻结厨房 ROI 仍为
+`[5.4, -0.4, -0.15, 7.8, 3.4, 1.6]`，本入口适用于该厨房区域的椅子。
+
+录制自动包含 RGB、相机参数、原始 LiDAR/点云、IMU、TF、FAST-LIO/真值位姿、完整
+类别后验、源身份、速度命令和阶段标记，以及实际融合输入。结束后自动关闭录包与
+仿真，进行六方法对比和恢复诊断。终端 2 的键盘进程完成后按 `Ctrl+C` 关闭。
+
+新目录为 `/home/yk/ws/indoor_benchmark_runs/aws_small_house/<时间>_手动恢复预试验_<随机串>/`。
+主要查看 `recovery/README.md`、`recovery/summary.json` 和 `comparison/README.md`。
+手动恢复专项在 `transition_to_clear`（不利观察结束）固定错误集合，并单列
+“到达静止恢复视角时已正确”的初始错误，保留找视角期间已纠正者。正确新源数、六个
+正贡献新源后的稳定性和首次稳定时间均从 `clear_2` 停稳后计，转场输入不用于满足
+静止新源门槛。旧六方法报告仍使用其原 `clear_2` 分母，两个报告的分母需按定义区分。
+
+只做环境预检、不启动仿真：
+
+```bash
+bash /home/yk/ws/src/semantic_mapping/scripts/run_manual_recovery_test.sh --check-only
+```
+
+### 2.1.4 既有记录的经典融合规则比较
+
+入口为 `semantic_mapping.offline.compare_classical_fusion`。只读完成且原核验通过的
+`comparison/` 与 `fusion_trace/`，不重新推理、录包或启动 ROS/Gazebo。
+完整方法调用当前 VoxelMap；投票、算术平均、质量加权平均、递归贝叶斯与几何平均
+共享同一帧内质量加权分布、实际源接纳与几何保留，仅替换跨帧规则。
+它评价的是共同前端下的融合适配，不是公开方法完整系统复现。
+
+在一个终端执行，`--output` 须为新的或空的结果目录：
+
+```bash
+cd /home/yk/ws/src/semantic_mapping
+PYTHONDONTWRITEBYTECODE=1 MPLCONFIGDIR=/tmp/semantic_mapping_matplotlib \
+python3 -m semantic_mapping.offline.compare_classical_fusion \
+  --runs /home/yk/ws/indoor_benchmark_runs/aws_small_house/20261024_六方法对比 \
+         /home/yk/ws/indoor_benchmark_runs/aws_small_house/20261024_204130_自然恢复测试_效果暂不好 \
+         /home/yk/ws/indoor_benchmark_runs/aws_small_house/20261024_222643_手动恢复预试验_ey05kmtd \
+  --output /home/yk/ws/indoor_benchmark_runs/aws_small_house/<时间>_经典融合对比
+```
+
+成功时输出 `CLASSICAL_COMPARISON_COMPLETE`，结果状态为 completed；主报告为
+`README.md`，汇总为 `final_metrics.csv` 与 `summary.json`，各记录保留完整概率 NPZ
+及逐体素恢复 CSV。`Ctrl+C` 可中止，失败目录保留，不覆盖原结果。
+不同记录的参考域和视角不同，不将本组三条记录解释为同协议独立重复。
+
 ### 2.2 RViz 显示
 
 Fixed Frame 使用 `odom`。根据需要添加以下 display：
@@ -599,20 +768,19 @@ bash scripts/run_lite3_offline_smoke.sh \
 
 ### 8.9 离线复现与迁移备份清单
 
-只读验证历史精简归档：
+当前只保留 8 月 23 日完整 B 盘烟测。8 月 21 日精简迁移归档已于 2026-10-11
+按用户要求删除，不再提供该目录的验证或还原入口。只读查看保留材料：
 
 ```bash
-cd /home/yk/ws/src/semantic_mapping
-python3 scripts/verify_lite3_migrated_archive.py \
-  --source-dir /home/yk/ws/lite3_bags/lite3_concurrent_20260818_203250_HsW1R7 \
-  --run-dir /home/yk/ws/lite3_offline_runs/lite3_clip_smoke_20260821T020049Z_xLnEzN
+RUN_DIR=/home/yk/ws/lite3_offline_runs/lite3_clip_smoke_20260823T030733Z_wR2TtN
+cat "$RUN_DIR/OVERALL"
+test -f "$RUN_DIR/manifest.json"
+test -f "$RUN_DIR/merged/merged_0.db3"
+test -f "$RUN_DIR/output_bag/output_bag_0.db3"
 ```
 
-期望 `SOURCE_HASHES`、`RETAINED_ARTIFACTS`、`EXPECTED_OMISSIONS`、
-`IMPLEMENTATION_HASHES` 均为 `PASS`，且 `OVERALL=B_DISK_COMPACT_ARCHIVE_PASS`。
-验证器按 manifest 的历史 commit 检查实现；不要改写历史来源路径。
-
-该验证器仅适用历史精简目录，不能用于包含全部 payload 的完整烟测。完整证据位于
-`/home/yk/ws/lite3_offline_runs/lite3_clip_smoke_20260823T030733Z_wR2TtN`，其
-`merged/`、`output_bag/`、manifest 和报告必须保留。归档完整性不代表当前运行环境可用，
-更不代表 `MOTION_READY=YES`。各状态含义见 [Lite3 交接](LITE3_REAL_HANDOFF.md)。
+历史状态为 `ALGORITHM_STATIC_PASS_NON_GEOMETRIC`。以上仅检查状态记录和材料存在性，
+不等于重新验证数据或当前算法。源 Bag、两个输出 Bag、manifest 和报告一起保留，
+历史来源路径不改写。`verify_lite3_migrated_archive.py` 仅适用于另行恢复的旧精简格式，
+不能验证当前完整烟测。环境复验按第 8.8 节重新运行，输出到新目录。
+各状态含义见 [Lite3 交接](LITE3_REAL_HANDOFF.md)。

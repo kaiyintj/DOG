@@ -316,6 +316,11 @@ class VoxelMap:
             'last_decay_at_sec': observation_time,
         }
 
+    def _frame_evidence(self, point_count, reliability_sum):
+        """Cap geometric support before applying the mean observation quality."""
+        mean_quality = reliability_sum / point_count
+        return min(point_count, self.max_frame_evidence) * mean_quality
+
     def update(
         self,
         points,
@@ -420,10 +425,7 @@ class VoxelMap:
                 continue
             # Cap geometric support before applying quality. Dense low-quality
             # returns cannot consume the same budget as high-quality returns.
-            mean_quality = raw_weight / update['point_count']
-            frame_evidence = (
-                min(update['point_count'], self.max_frame_evidence)
-                * mean_quality)
+            frame_evidence = self._frame_evidence(update['point_count'], raw_weight)
             mean_probability = update['probability_sum'] / raw_weight
 
             is_new_voxel = key not in self.voxels

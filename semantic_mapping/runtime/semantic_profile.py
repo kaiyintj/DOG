@@ -398,7 +398,7 @@ _PROFILE_SPECS = {
         ClassSpec(
             "table", NavigationRole.OBJECT_GOAL, True,
             (255, 170, 60), 100, 4.0,
-            ("table", "coffee table"),
+            ("table", "coffee table", "desk"),
             (
                 "table",
                 "tables",

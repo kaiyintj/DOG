@@ -1,0 +1,154 @@
+{
+  "date": "2026-11-06",
+  "timezone": "Asia/Taipei",
+  "purpose": "Twelve-frame independent visible-surface annotation preparation, seven target classes; no learning or new method",
+  "source_commit": "d3270870c5ad8b0e5179cab87bb9e4ae16abb6f6 plus preserved initial working tree",
+  "classes": [
+    "floor",
+    "wall",
+    "door",
+    "chair",
+    "table",
+    "shelf",
+    "bed"
+  ],
+  "non_target_tag": "out_of_scope",
+  "unjudgable_tag": "unknown",
+  "ontology": "Human visible content first. Keep fine_label and human scene-instance IDs. office chair may be human chair/office chair while original frozen GT protocol maps office chair to other. Do not modify the old mapping or metrics.",
+  "scenes": {
+    "06b5863f73": {
+      "source": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261102_质量视角几何改进/shared_input",
+      "events": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261103_错误证据追踪与单机制改进/events.npz",
+      "labels": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261105_RSEM最小风险信息冻结迁移检验/evaluation/labels_06b5863f73.npz"
+    },
+    "1ada7a0617": {
+      "source": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261105_独立办公室1ada7a0617冻结四方法验证/shared_cache",
+      "events": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261105_独立办公室1ada7a0617冻结四方法验证/events.npz",
+      "labels": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261105_RSEM最小风险信息冻结迁移检验/evaluation/labels_1ada7a0617.npz"
+    }
+  },
+  "prior_audit": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261106_两场景错误来源证据与最小案例复核",
+  "prior_frontend": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261103_前端像素与空间关联归因",
+  "frame_selection": {
+    "per_scene": 6,
+    "targeted": 3,
+    "unconditioned_random": 3,
+    "random_rule": "Split original 64 chronological indices with numpy.array_split into 3 thirds; one uniform frame per third excluding the 3 targeted frames. RNG PCG64(scene_hex XOR 20261106). No label/prediction/geometry condition for these draws.",
+    "targeted_rule": "One prior high-confidence false positive of target wall; one saved spatial-suspicion witness; one prior correct known7 control. Exact old source-pixel anchors are fixed here before any new annotation or ray checks.",
+    "anchors": {
+      "06b5863f73": [
+        {
+          "role": "high_confidence_error",
+          "case": "C07",
+          "slot": "A"
+        },
+        {
+          "role": "spatial_suspicion",
+          "historical_case": 7
+        },
+        {
+          "role": "correct_control",
+          "case": "C08",
+          "slot": "A"
+        }
+      ],
+      "1ada7a0617": [
+        {
+          "role": "high_confidence_error",
+          "case": "C16",
+          "slot": "A"
+        },
+        {
+          "role": "spatial_suspicion",
+          "case": "C14",
+          "slot": "A"
+        },
+        {
+          "role": "correct_control",
+          "case": "C18",
+          "slot": "A"
+        }
+      ]
+    }
+  },
+  "point_selection": {
+    "per_frame": 12,
+    "uniform_random": 6,
+    "target_focused": 6,
+    "rule": "Fix the prior anchor if present. Uniform 6 points from all remaining valid cached points, independent of semantic/GT error. Fill focus group to6: one uniformly sampled point per present target-class top1 in RNG-permuted class order, then uniform remaining target-top1 points. Exclude duplicates. Random frames have6 focus+6 uniform. Never choose points from new human labels.",
+    "seed": "PCG64(scene_hex XOR 20261106 XOR (frame_id<<12) XOR 0x51A7)",
+    "inference": "Only softmax existing 8-class cached logits; no SegFormer calls"
+  },
+  "freeze": "Write selection.json once before image/geometry preparation. Keep all frames/points even if no target, blurry or unknown. No replacements after manual review.",
+  "independence": "Phase A raw RGB, neutral sample IDs/marks and blank human templates only; no model prediction, 3D GT, mesh, cohort reason or source class. Freeze human RGB decisions before Phase B auxiliary geometry.",
+  "phase_A_fields": [
+    "visible_coarse_class",
+    "fine_label",
+    "human_instance_id",
+    "visible_boundaries",
+    "occluded",
+    "reflective",
+    "blurred",
+    "boundary_ambiguous",
+    "unjudgable",
+    "reviewer",
+    "completed_at"
+  ],
+  "phase_B_fields": [
+    "physical_point_visible_instance_status",
+    "voxel_support_instance_status",
+    "visible_human_instance_id",
+    "endpoint_support_human_instance_id",
+    "voxel_support_human_instance_ids",
+    "boundary_or_occlusion_ambiguity",
+    "evidence_note",
+    "reviewer"
+  ],
+  "correspondence": "Distinguish projection/physical endpoint-to-visible instance from assigned-voxel support instance. Same-depth reprojection pass is numerical only. Mesh raw instances and rays are auxiliary candidates, never independent 2D truth or automatic correctness labels.",
+  "thresholds": {
+    "inherited_depth_agreement_m": 0.05,
+    "inherited_depth_discrepancy_m": 0.1,
+    "inherited_projection_residual_depth_pixels": 0.01,
+    "neighborhood_radius_m": 0.25
+  },
+  "evaluation": "Only after real independent human labels. Report A semantic correctness, B endpoint-to-visible ownership, separate B_voxel ownership, C both correct on a common reviewed domain, D conditional point-to-frame loss with A+B+B_voxel correct, E ontology/ambiguity. Separate scenes, uniform/targeted frame and point strata; no dataset-wide rate claims.",
+  "current_missing": "No independent human RGB labels or independently accepted endpoint/voxel instance matches; all manual states PENDING.",
+  "scope_limits": [
+    "No training",
+    "No SegFormer inference or weights change",
+    "No GA-BSVM/GT mapping change",
+    "No LP calls",
+    "No map reconstruction",
+    "No Gazebo/Nav2/Goal Bridge",
+    "No new collection",
+    "No online module or heuristic"
+  ],
+  "human_label_vocabulary": [
+    "floor",
+    "wall",
+    "door",
+    "chair",
+    "table",
+    "shelf",
+    "bed",
+    "other",
+    "ignore"
+  ],
+  "legacy_evaluation_aliases": {
+    "other": "out_of_scope",
+    "ignore": "unknown"
+  },
+  "class_scope_clarification": {
+    "user_requirement_date": "2026-11-06",
+    "human_semantic_class": "Canonical seven-class/other/ignore human RGB decision",
+    "visible_coarse_class": "Original evaluator field retained unchanged: other uses out_of_scope; ignore uses unknown",
+    "other_policy": "Retain other points and visible background; no furniture/device subclass annotation required",
+    "ignore_policy": "Retain all ignore points and flags; exclude from applicable accuracy denominators and report counts/reasons",
+    "instances": "Preserve visible target-instance IDs where independently identifiable; unknown instances stay unresolved",
+    "fine_and_history": "Phase A fine_label and human_semantic_class are independent RGB labels; Phase B historical_frozen_GT_class is a separate recorded mapping, never an RGB answer",
+    "frozen_selection_unchanged": true,
+    "original_fusion_and_evaluation_code_unchanged": true,
+    "output_contract": "annotation_output_contract.json",
+    "scope": "Corresponding RGB-D support only; no independent LiDAR accuracy claim"
+  }
+}

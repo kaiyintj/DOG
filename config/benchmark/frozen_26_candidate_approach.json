@@ -1,0 +1,24 @@
+{
+  "scope": "One frozen-map experiment, fixed 157-voxel accepted chair population; do not reintroduce 98 voxels rejected by original extent gate",
+  "map": "20261104_冻结地图目标决策/map_evidence.npz (3841 keys, alpha unchanged)",
+  "B0": "original accepted XY<=0.45m connected cluster and original centroid P0",
+  "B0_readout_control": "existing P1 inside B0, isolates representative readout from subdivision",
+  "B1": "all fixed integer-grid 26-neighbor connected pieces of the identical 157 voxels; keep singletons, no min-size/evidence re-gate, no GT merging",
+  "representative": "max chair Dirichlet posterior within each piece, ties lexicographic key",
+  "ordering": "max representative chair posterior descending then representative key; independent GT never affects ordering",
+  "evaluation": "existing independent visual triangles and exact voxel intersections; same fixed local ROI/world_from_map; unknown support retained",
+  "approach": "unchanged recorded floor/weight/confidence/ground/distance gates and original cosine half-plane rule; trace every passing floor. Side-disabled output diagnostic only",
+  "collision_diagnostic": {
+    "input": "all 87 static Small House SDF collision models, existing transforms/scales; no Gazebo start or scene edit",
+    "prism_proxy": "project collision geometry overlapping world z=[0.1,2.0]m, matching existing Nav2 obstacle height range; flat floor support near z=0",
+    "footprint": "existing Nav2 rectangle half-length 0.35m, half-width 0.22m, padding0.05m; orientation-independent enclosing radius sqrt(0.4^2+0.27^2)",
+    "region_xy": [3.5,-3.0,10.0,3.5],
+    "resolution_m": 0.05,
+    "path": "8-neighbor collision-only connectivity from frozen robot, no diagonal corner cutting, extra sqrt(2)*resolution inflation bounds raster and segment discretization; diagnostic geometry route only",
+    "acceptance_limit": "GT collision route never used to select a target or claimed as Nav2, dynamics, legged stability or full safety acceptance; no saved layered Nav2 map"
+  },
+  "no_parameter_search": true,
+  "no_model_or_map_update": true,
+  "no_actual_publication_or_motion": true,
+  "stop": "no candidate quality benefit => stop fixed26 direction; engineering coordinate/formula errors never counted as paper novelty"
+}

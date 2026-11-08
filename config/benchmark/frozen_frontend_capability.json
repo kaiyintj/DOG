@@ -1,0 +1,34 @@
+{
+  "date_local": "2026-11-04 Asia/Taipei",
+  "purpose": "one existing frozen OpenCLIP capability comparison and independent GT-pixel input upper bound",
+  "input_batch": "/home/yk/ws/indoor_benchmark_runs/aws_small_house/20261104_冻结前端俯仰视角对照",
+  "frames": ["A_0", "A_1", "A_2", "B_0", "B_1", "B_2"],
+  "candidate": {
+    "model": "ViT-B-32-quickgelu",
+    "weights": "/home/yk/ws/.cache/huggingface/hub/models--timm--vit_base_patch32_clip_224.openai/snapshots/a6f597a30f7b82c51704746581f9a4e41421e878/open_clip_model.safetensors",
+    "precision": "fp32",
+    "preprocessing": "existing OpenCLIP official inference transform; unchanged default 224 resize and center crop",
+    "grid_rows": 3,
+    "grid_cols": 4,
+    "whole_image_diagnostic": true,
+    "text_templates": ["a photo of a {}.", "a photo of the {}.", "a {} in the scene."],
+    "classes": ["floor", "wall", "door", "chair", "table", "shelf", "bed", "ceiling", "column", "railing", "canopy", "cabinet", "sofa", "background"],
+    "text_ensemble": "normalize each template feature, average within class, normalize the average",
+    "score": "cosine and pretrained learned logit scale; text-set softmax is a relative score, not calibrated pixel probability",
+    "ground_truth_or_parts_used_for_crops_or_prompts": false
+  },
+  "evaluation": {
+    "primary_region_label": "a known GT class occupies more than 50% of the entire fixed crop; otherwise ambiguous or insufficient GT",
+    "segformer_region_readout": "argmax of average original eight-class posterior over every pixel in the same fixed crop, without GT masking",
+    "part_readout": "distribution of unchanged fixed-grid class labels over independent part GT support; not pixel segmentation IoU",
+    "GT_oracle": "replace only independently labelled source pixels with one-hot GT for diagnosis; retain original q and all unlabelled point probabilities; never call VoxelMap.update or save a GT-predicted map",
+    "strict_joint": "endpoint and image GT are table with visual-depth consistency within 5cm, as in the original batch",
+    "surface_proximity_m": 0.03,
+    "voxel_geometry": "exact visual-triangle / voxel intersection, with one shared original readout alignment; grid crossings alone are not wrong-surface errors",
+    "no_prompt_model_or_threshold_search": true
+  },
+  "new_training": 0,
+  "Gazebo_or_ROS_or_Nav2_launches": 0,
+  "new_fusion_mechanisms": 0,
+  "baseline_weights_mapping_probability_and_geometry_unchanged": true
+}

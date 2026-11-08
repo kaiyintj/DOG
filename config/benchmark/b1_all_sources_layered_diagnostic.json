@@ -1,0 +1,24 @@
+{
+  "purpose": "One offline experiment: original3 vs all valid stable window sources; 25 including warmup only a labeled archive diagnostic; semantic versus conservative geometry support",
+  "input_batch": "20261105_B1一次定向观测验证/capture",
+  "stable_window_sec": [
+    15.005,
+    21.005
+  ],
+  "validity": "same unique source ID, sync<=recorded0.2s, finite trace points/logits/quality and rigid estimated sensor pose; exact raw header and raw-to-cache correspondence; no GT or semantic success selection",
+  "auxiliary_archive": "check exact RGB/source_image and full posterior; trace is actual fusion input, missing auxiliary image does not retroactively invalidate finite actual input; report missing payload explicitly",
+  "arms": [
+    "original3",
+    "all_valid_stable",
+    "all_valid25_including_warmup_diagnostic"
+  ],
+  "map": "native recorded GA-BSVM parameters unchanged; chronological unique sources; original3 replay must equal saved3 map; no merging maps",
+  "geometry_prediction": "same raw clouds as valid stable semantic sources, native estimated local odom only; no GT, P1 registration, fixed1951 reference or semantic labels in candidate generation",
+  "ground_rule": "one least-squares z=ax+by+c plane on raw estimated points in original robot-height +/-0.1m band; residual<=half native voxel0.05m; plane variation over original radius<=0.1m; no RANSAC or search",
+  "geometric_cell_rule": "native0.1m XY bins; >=3 measured plane-support returns from>=2 distinct source clouds; per-cell z spread<=original0.1m ground tolerance; report sources as persistence, not independent views",
+  "unknown_rule": "unknown is not free; full original enclosing footprint disk must have measured accepted ground cells at every intersected0.1m tile. Observed obstacle endpoints in original0.1..2m height band veto. Missing swept-body occupancy evidence never becomes safe",
+  "clearance": "fixed original0.482597m enclosing radius; obstacle cells conservatively include half-cell diagonal; compare against independent collision only after freezing all predicted candidates",
+  "P1_boundary": "old target unregistered in new odom. Freeze all local candidates before GT. Separate evaluation-only coordinate association scores P1 distance/height/same-side and fixed reference; no deployable target restoration claimed",
+  "decision": "choose one of user1/2/3 after actual outputs; no new views, capture, Gazebo, model inference, motion, Nav2, parameter tuning or online edits",
+  "source_budget_clarification": "The old>=1sec source gap is a capture-budget selection rule, not the native fusion0.1sec support rule. Add deterministic earliest stable>=1sec decimation (5sources) as strict old-policy arm; keep all10 valid stable inputs and25 warmup archive separately. No threshold or algorithm parameter changed."
+}

@@ -1,0 +1,46 @@
+{
+  "purpose": "Small fixed offline common-view pose precheck; no simulation, motion, model inference or map fusion",
+  "baseline_reference": "20261105_近侧地面观测链路定位/reference_and_observation_sets.npz; exact 1951 fixed cells",
+  "stage_A": {
+    "position": "original frozen base world XYZ",
+    "roll_pitch": "same original frozen RPY; change yaw only",
+    "yaw_offsets_rad": [
+      0,
+      1.5707963267948966,
+      -1.5707963267948966,
+      3.141592653589793
+    ]
+  },
+  "stage_B_only_if_A_no_eligible_pose": {
+    "base_frame_XY_offsets_m": [
+      [
+        -0.75,
+        0
+      ],
+      [
+        0,
+        0.75
+      ],
+      [
+        0,
+        -0.75
+      ]
+    ],
+    "position_rule": "fixed local offsets, discard unsupported or proxy-unreachable; do not snap or search",
+    "yaw_rule": "original yaw minus pi/2",
+    "roll_pitch": "same original roll/pitch; no pitch scan"
+  },
+  "minimum_common_reference_cells": 100,
+  "minimum_explanation": "100 fixed 5cm cells = 0.25m2 is a predeclared small-capture opportunity gate, not semantic or navigation threshold; no tuning",
+  "eligibility": ">=100 jointly visible reference centers after both sensor and scene occlusion; supported collision-clear endpoint and geometric route/rotation envelope",
+  "selection": "prefer original position; among eligible choose smallest absolute yaw change; ties choose fixed order +90,-90,180. Do not maximize GT semantic coverage",
+  "geometry": "original K/extrinsics; actual MID360 CSV global angular opportunity envelope, min/max range; scene collision for LiDAR, scene visual for RGB; no claim of actual finite-ray hits",
+  "safety": "reuse fixed 0.70x0.44m footprint +0.05m padding and yaw-invariant enclosing radius; additionally inspect recorded robot collision extents and exact lower-obstacle/ground constraints; dynamic motion/Nav2 remain unverified",
+  "GT_boundary": "P1 from prediction; candidate generation uses original pose and fixed rigid offsets only. Frozen1951 reference is offline evaluation only; no online GT semantic selector or map input",
+  "no_capture": true,
+  "no_motion": true,
+  "no_fusion": true,
+  "no_model": true,
+  "next_capture_source_budget": 3,
+  "source_rule": "first3 distinct stable sources >=1sim sec apart; duplicates in same view are not independent viewpoints; no retry if incomplete"
+}

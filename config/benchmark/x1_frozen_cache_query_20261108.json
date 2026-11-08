@@ -1,0 +1,23 @@
+{
+  "date": "2026-11-08",
+  "experiment": "X1",
+  "source_protocol": "/home/yk/ws/src/semantic_mapping/docs/research/DOG_FAIR_COMPARISON_PROTOCOL_20261108.md",
+  "output": "/home/yk/ws/indoor_benchmark_runs/aws_small_house/20261108_E0E1缓存目标候选协议验证",
+  "script": "/home/yk/ws/indoor_benchmark_runs/aws_small_house/20261108_E0E1缓存目标候选协议验证/config/run_x1.py",
+  "source_head": "d3270870c5ad8b0e5179cab87bb9e4ae16abb6f6",
+  "queries": [
+    "chair",
+    "table"
+  ],
+  "methods": [
+    "E0 arithmetic source mean",
+    "E1 complete frozen GA-BSVM prior-free query readout"
+  ],
+  "map_voxels": 3841,
+  "sources": 32,
+  "confirmation": "none",
+  "note": "execution manifest recorded after scoring; original protocol predates execution; no parameter amendment",
+  "actual_publish": 0,
+  "navigation": "N/A",
+  "safety": "UNVERIFIED"
+}

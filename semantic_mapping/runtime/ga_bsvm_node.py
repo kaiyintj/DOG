@@ -62,6 +62,7 @@ from semantic_mapping.runtime.semantic_projection import (
     scale_camera_matrix as _scale_camera_matrix,
 )
 from semantic_mapping.runtime.voxel_map import VoxelMap
+from semantic_mapping.runtime.query_source_index import QuerySourceIndex
 from semantic_mapping.runtime.query_target import (
     ApproachPolicy,
     QueryClusterPolicy,
@@ -757,6 +758,8 @@ class GABsvmNode(Node):
             f'Dirichlet VoxelMap 已创建，网格精度: {self.voxel_size:.3f}m')
 
         self.fusion_trace = None
+        self.query_source_index = QuerySourceIndex(self.source_history_size)
+        self.pending_query_sources = deque(maxlen=self.source_history_size)
         trace_dir = self.get_parameter('fusion_trace_dir').value
         if trace_dir:
             from semantic_mapping.runtime.fusion_trace import FusionTraceWriter
@@ -899,6 +902,9 @@ class GABsvmNode(Node):
                 queue.clear()
         self.imu_buffer.clear()
         self.voxel_map.reset_clock(self.get_clock().now().nanoseconds / 1e9)
+        if getattr(self, 'query_source_index', None) is not None:
+            self.query_source_index.clear()
+            self.pending_query_sources.clear()
         self.pending_tf_frames.clear()
         self.tf_buffer.clear()
         self.latest_observation_ns = None
@@ -1276,6 +1282,11 @@ class GABsvmNode(Node):
                     candidate['position_shift_m'] = float(
                         np.linalg.norm(center - candidate['pos']))
         self._last_query_clusters = ranked
+        source_index = getattr(self, 'query_source_index', None)
+        if source_index is not None and mapping is not None and query_class_idx is not None:
+            for candidate in ranked:
+                candidate['supporting_views'] = source_index.supporting_views(
+                    candidate['voxel_keys'], query_class_idx, mapping.voxels.keys())
         self._last_cluster_selection_diagnostics = diagnostics
         return ranked[0] if ranked else None
 
@@ -2349,6 +2360,29 @@ class GABsvmNode(Node):
                 f'remaining={len(self.pending_tf_frames)}')
             self.consecutive_tf_drops = 0
 
+    def _update_query_source_index(self, source_id, observation_ns):
+        """Retry image-time provenance once later TF arrives, without refusion."""
+        source_index = getattr(self, 'query_source_index', None)
+        if source_index is None:
+            return
+        updates = self.voxel_map.last_effective_updates
+        if updates:
+            self.pending_query_sources.append((tuple(source_id), observation_ns,
+                {k: (e, p.copy()) for k, (e, p) in updates.items()}))
+        for _ in range(len(self.pending_query_sources)):
+            identity, cloud_ns, contributions = self.pending_query_sources.popleft()
+            image_stamp = Time(nanoseconds=int(identity[1]))
+            try:
+                base_pose = self._points_transform_matrix(
+                    self.odom_frame, self.base_frame, image_stamp)
+                camera_pose = self._points_transform_matrix(
+                    self.odom_frame, identity[0], image_stamp)
+            except Exception:
+                if (observation_ns - identity[1]) / 1e9 <= self.tf_retry_max_age_sec:
+                    self.pending_query_sources.append((identity, cloud_ns, contributions))
+            else:
+                source_index.record(identity, base_pose, camera_pose, contributions, cloud_ns)
+
     def _fuse_projected_semantic_frame(self, frame_data, valid_points):
         """Fuse an already projected frame in the odometry coordinate frame."""
         stamp_msg = frame_data['stamp_msg']
@@ -2376,6 +2410,7 @@ class GABsvmNode(Node):
             timestamp_sec=observation_ns / 1e9,
             source_id=frame_data['source_id'],
         )
+        self._update_query_source_index(frame_data['source_id'], observation_ns)
         if 'camera_geometry' in frame_data:
             matrix = self._points_transform_matrix(
                 frame_data['target_frame'], frame_data['source_frame'],

@@ -1,0 +1,494 @@
+{
+  "date": "2026-11-08",
+  "timezone": "Asia/Taipei",
+  "scope": "Read-only cache/schema and code-boundary checks, not experiment results",
+  "git_head": "d3270870c5ad8b0e5179cab87bb9e4ae16abb6f6",
+  "worktree_at_preflight": "## main...origin/main\n M AGENTS.md\n M docs/FUSION_EVIDENCE_BUDGET.md\n M docs/INDOOR_GAZEBO_BENCHMARK.md\n M docs/LITE3_REAL_HANDOFF.md\n M docs/PROJECT_STATUS.md\n M docs/RUNBOOK.md\n M docs/STATIC_CONFIRMATION.md\n M docs/results/indoor_gazebo_20260915_20260918/README.md\n M docs/results/indoor_gazebo_20261003/README.md\n M docs/results/indoor_static_confirmation_20261007/README.md\n M docs/results/lite3_20260924_20260926/README.md\n M semantic_mapping/runtime/semantic_profile.py\n M semantic_mapping/runtime/voxel_map.py\n M test/test_semantic_profile.py\n?? config/benchmark/b1_all_sources_layered_diagnostic.json\n?? config/benchmark/b1_single_observation_validation.json\n?? config/benchmark/error_source_attribution_20261106.json\n?? config/benchmark/frozen_26_candidate_approach.json\n?? config/benchmark/frozen_candidate_point_readout.json\n?? config/benchmark/frozen_frontend_capability.json\n?? config/benchmark/frozen_independent_scannetpp_20261105.json\n?? config/benchmark/frozen_map_target_decision.json\n?? config/benchmark/fusion_feasibility.json\n?? config/benchmark/geometric_object_readout.json\n?? config/benchmark/independent_object_readout.json\n?? config/benchmark/kitchen_pitch_view_pair.json\n?? config/benchmark/kitchen_semantic_reference.yaml\n?? config/benchmark/near_side_common_view_plan.json\n?? config/benchmark/near_side_floor_observation_chain.json\n?? config/benchmark/p0_side_constraint_regression.json\n?? config/benchmark/rsem_risk_feasibility_20261105.json\n?? config/benchmark/scannetpp_office_frozen_20261105.json\n?? config/benchmark/visible_surface_annotation_12frames_20261106.json\n?? docs/README.md\n?? docs/research/DOG_FAIR_COMPARISON_PROTOCOL_20261108.md\n?? docs/research/GA_BSVM_CONTRIBUTION_BOUNDARIES_20261105.md\n?? docs/research/GA_BSVM_FORMULAS_AND_METHOD_COMPARISON_20261026.md\n?? docs/research/LITE3_CAMERA_VIEW_AND_POSTURE_20261011.md\n?? docs/research/QUALITY_AWARE_BOUNDED_EVIDENCE_METHODS_20261024.md\n?? docs/research/SCANNETPP_FUSION_FEASIBILITY_20261026.md\n?? docs/research/SEMANTIC_FUSION_IMPROVEMENT_PLAN_20261028.md\n?? docs/research/SEMANTIC_FUSION_PRIMARY_METHODS_20261028.md\n?? docs/research/SEMANTIC_FUSION_REFINEMENT_REVIEW_20261026.md\n?? docs/research/SEMANTIC_MAP_ACCURACY_PRIMARY_EVIDENCE_20261028.md\n?? docs/research/raw/\n?? scripts/check_gazebo_livox_geometry.py\n?? scripts/manual_recovery_drive.sh\n?? scripts/run_manual_recovery_test.sh\n?? scripts/run_natural_recovery_test.sh\n?? scripts/run_quality_comparison.py\n?? scripts/run_quality_comparison.sh\n?? semantic_mapping/offline/assess_natural_recovery.py\n?? semantic_mapping/offline/compare_budget_confirmation.py\n?? semantic_mapping/offline/compare_classical_fusion.py\n?? semantic_mapping/offline/compare_prior_selection.py\n?? semantic_mapping/offline/compare_scannetpp_fusion.py\n?? semantic_mapping/offline/compare_semantic_boundary_fusion.py\n?? semantic_mapping/offline/compare_spatial_association.py\n?? semantic_mapping/offline/fusion_correction_ablation.py\n?? semantic_mapping/offline/fusion_feasibility_benchmark.py\n?? semantic_mapping/offline/fusion_mechanism_probe.py\n?? semantic_mapping/offline/minimal_semantic_reference.py\n?? semantic_mapping/offline/prepare_fusion_reference.py\n?? semantic_mapping/offline/refine_scannetpp_fusion.py\n?? semantic_mapping/offline/report_quality_budget.py\n?? semantic_mapping/offline/scan_fusion_corrections.py\n?? semantic_mapping/offline/surface_support.py\n?? semantic_mapping/offline/trace_quality_evidence.py\n?? semantic_mapping/offline/validate_quality_budget.py\n?? semantic_mapping/runtime/bounded_view_fusion.py\n?? semantic_mapping/runtime/soft_voxel_fusion.py\n?? test/test_assess_natural_recovery.py\n?? test/test_bounded_view_fusion.py\n?? test/test_compare_classical_fusion.py\n?? test/test_compare_prior_selection.py\n?? test/test_fusion_correction_ablation.py\n?? test/test_fusion_feasibility_benchmark.py\n?? test/test_fusion_mechanism_probe.py\n?? test/test_gazebo_livox_geometry.py\n?? test/test_minimal_semantic_reference.py\n?? test/test_prepare_fusion_reference.py\n?? test/test_quality_comparison_runner.py\n?? test/test_scan_fusion_corrections.py\n?? test/test_soft_voxel_fusion.py\n?? test/test_surface_support.py\n?? test/test_trace_quality_evidence.py\n?? test/test_validate_quality_budget.py\n",
+  "scenes_in_checked_root": [
+    "06b5863f73",
+    "1ada7a0617"
+  ],
+  "scene_assets": {
+    "06b5863f73": {
+      "iphone/rgb.mkv": true,
+      "iphone/rgb_mask.mkv": true,
+      "iphone/depth.bin": true,
+      "iphone/pose_intrinsic_imu.json": true,
+      "iphone/colmap/cameras.txt": true,
+      "iphone/colmap/images.txt": true,
+      "scans/mesh_aligned_0.05.ply": true,
+      "scans/mesh_aligned_0.05_mask.txt": true,
+      "scans/segments.json": true,
+      "scans/segments_anno.json": true
+    },
+    "1ada7a0617": {
+      "iphone/rgb.mkv": true,
+      "iphone/rgb_mask.mkv": true,
+      "iphone/depth.bin": true,
+      "iphone/pose_intrinsic_imu.json": true,
+      "iphone/colmap/cameras.txt": true,
+      "iphone/colmap/images.txt": true,
+      "scans/mesh_aligned_0.05.ply": true,
+      "scans/mesh_aligned_0.05_mask.txt": true,
+      "scans/segments.json": true,
+      "scans/segments_anno.json": true
+    },
+    "3864514494": {
+      "iphone/rgb.mkv": false,
+      "iphone/rgb_mask.mkv": false,
+      "iphone/depth.bin": false,
+      "iphone/pose_intrinsic_imu.json": false,
+      "iphone/colmap/cameras.txt": false,
+      "iphone/colmap/images.txt": false,
+      "scans/mesh_aligned_0.05.ply": false,
+      "scans/mesh_aligned_0.05_mask.txt": false,
+      "scans/segments.json": false,
+      "scans/segments_anno.json": false
+    }
+  },
+  "caches": [
+    {
+      "path": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261105_算法冻结与独立验证审计/development_archive/four_arm_probabilities.npz",
+      "arrays": {
+        "voxel_keys": {
+          "shape": [
+            12503,
+            3
+          ],
+          "dtype": "int64"
+        },
+        "B0": {
+          "shape": [
+            12503,
+            8
+          ],
+          "dtype": "float64"
+        },
+        "B1": {
+          "shape": [
+            12503,
+            8
+          ],
+          "dtype": "float64"
+        },
+        "B2": {
+          "shape": [
+            12503,
+            8
+          ],
+          "dtype": "float64"
+        },
+        "B3": {
+          "shape": [
+            12503,
+            8
+          ],
+          "dtype": "float64"
+        }
+      },
+      "probability_checks": {
+        "B0": true,
+        "B1": true,
+        "B2": true,
+        "B3": true
+      }
+    },
+    {
+      "path": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261105_独立办公室1ada7a0617冻结四方法验证/four_arm/four_arm_probabilities.npz",
+      "arrays": {
+        "voxel_keys": {
+          "shape": [
+            20148,
+            3
+          ],
+          "dtype": "int64"
+        },
+        "B0": {
+          "shape": [
+            20148,
+            8
+          ],
+          "dtype": "float64"
+        },
+        "B1": {
+          "shape": [
+            20148,
+            8
+          ],
+          "dtype": "float64"
+        },
+        "B2": {
+          "shape": [
+            20148,
+            8
+          ],
+          "dtype": "float64"
+        },
+        "B3": {
+          "shape": [
+            20148,
+            8
+          ],
+          "dtype": "float64"
+        }
+      },
+      "probability_checks": {
+        "B0": true,
+        "B1": true,
+        "B2": true,
+        "B3": true
+      }
+    },
+    {
+      "path": "/home/yk/ws/indoor_benchmark_runs/aws_small_house/20261103_当前映射基线与精确归因/prediction_only_maps.npz",
+      "arrays": {
+        "keys": {
+          "shape": [
+            3841,
+            3
+          ],
+          "dtype": "int64"
+        },
+        "alpha": {
+          "shape": [
+            3841,
+            8
+          ],
+          "dtype": "float64"
+        },
+        "mass": {
+          "shape": [
+            3841
+          ],
+          "dtype": "float64"
+        },
+        "matched_alpha": {
+          "shape": [
+            3841,
+            8
+          ],
+          "dtype": "float64"
+        },
+        "mean": {
+          "shape": [
+            3841,
+            8
+          ],
+          "dtype": "float64"
+        },
+        "full": {
+          "shape": [
+            3841,
+            8
+          ],
+          "dtype": "float64"
+        },
+        "matched_mean": {
+          "shape": [
+            3841,
+            8
+          ],
+          "dtype": "float64"
+        },
+        "initial_full": {
+          "shape": [
+            3841,
+            8
+          ],
+          "dtype": "float64"
+        },
+        "initial_mean": {
+          "shape": [
+            3841,
+            8
+          ],
+          "dtype": "float64"
+        },
+        "initial_matched_mean": {
+          "shape": [
+            3841,
+            8
+          ],
+          "dtype": "float64"
+        }
+      },
+      "probability_checks": {
+        "mean": true,
+        "full": true,
+        "matched_mean": true
+      }
+    },
+    {
+      "path": "/home/yk/ws/indoor_benchmark_runs/aws_small_house/20261104_冻结地图目标决策/map_evidence.npz",
+      "arrays": {
+        "keys": {
+          "shape": [
+            3841,
+            3
+          ],
+          "dtype": "int64"
+        },
+        "alpha": {
+          "shape": [
+            3841,
+            8
+          ],
+          "dtype": "float64"
+        },
+        "weight_sum": {
+          "shape": [
+            3841
+          ],
+          "dtype": "float64"
+        },
+        "source_counts": {
+          "shape": [
+            3841
+          ],
+          "dtype": "int64"
+        }
+      },
+      "probability_checks": {}
+    },
+    {
+      "path": "/home/yk/ws/indoor_benchmark_runs/aws_small_house/20261103_厨房最小独立语义评价/truth/local_visual_mesh.npz",
+      "arrays": {
+        "triangles": {
+          "shape": [
+            17774,
+            3,
+            3
+          ],
+          "dtype": "float64"
+        },
+        "labels": {
+          "shape": [
+            17774
+          ],
+          "dtype": "int16"
+        },
+        "instances": {
+          "shape": [
+            17774
+          ],
+          "dtype": "int16"
+        }
+      },
+      "probability_checks": {}
+    }
+  ],
+  "frame_caches": [
+    {
+      "path": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261102_质量视角几何改进/shared_input",
+      "selected_frames": 64,
+      "missing_selected_frames": [],
+      "one_schema_sample_only": {
+        "path": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261102_质量视角几何改进/shared_input/observations/frame_000060.npz",
+        "arrays": {
+          "points": {
+            "shape": [
+              12288,
+              3
+            ],
+            "dtype": "float32"
+          },
+          "logits": {
+            "shape": [
+              12288,
+              8
+            ],
+            "dtype": "float32"
+          },
+          "reliability": {
+            "shape": [
+              12288
+            ],
+            "dtype": "float32"
+          },
+          "timestamp_sec": {
+            "shape": [],
+            "dtype": "float64"
+          },
+          "source_ns": {
+            "shape": [],
+            "dtype": "int64"
+          },
+          "frame_metrics": {
+            "shape": [],
+            "dtype": "<U335"
+          }
+        },
+        "probability_checks": {}
+      }
+    },
+    {
+      "path": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261105_独立办公室1ada7a0617冻结四方法验证/shared_cache",
+      "selected_frames": 64,
+      "missing_selected_frames": [],
+      "one_schema_sample_only": {
+        "path": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261105_独立办公室1ada7a0617冻结四方法验证/shared_cache/observations/frame_000000.npz",
+        "arrays": {
+          "points": {
+            "shape": [
+              12288,
+              3
+            ],
+            "dtype": "float32"
+          },
+          "logits": {
+            "shape": [
+              12288,
+              8
+            ],
+            "dtype": "float32"
+          },
+          "reliability": {
+            "shape": [
+              12288
+            ],
+            "dtype": "float32"
+          },
+          "timestamp_sec": {
+            "shape": [],
+            "dtype": "float64"
+          },
+          "source_ns": {
+            "shape": [],
+            "dtype": "int64"
+          },
+          "frame_metrics": {
+            "shape": [],
+            "dtype": "<U337"
+          }
+        },
+        "probability_checks": {}
+      }
+    }
+  ],
+  "frozen_sources": {
+    "semantic_mapping/runtime/voxel_map.py": true,
+    "semantic_mapping/runtime/reliability_factors.py": true,
+    "semantic_mapping/runtime/semantic_profile.py": true,
+    "semantic_mapping/runtime/semantic_schema.py": true,
+    "semantic_mapping/runtime/semantic_projection.py": true,
+    "semantic_mapping/runtime/ga_bsvm_node.py": true,
+    "semantic_mapping/runtime/segformer_node.py": true,
+    "semantic_mapping/offline/compare_scannetpp_fusion.py": true,
+    "semantic_mapping/offline/compare_classical_fusion.py": true,
+    "semantic_mapping/offline/compare_budget_confirmation.py": true,
+    "semantic_mapping/offline/refine_scannetpp_fusion.py": true,
+    "semantic_mapping/offline/fusion_mechanism_probe.py": true,
+    "semantic_mapping/offline/trace_quality_evidence.py": true,
+    "config/semantic_mapping_sim_indoor.yaml": true,
+    "semantic_mapping/runtime/segformer_core.py": true,
+    "semantic_mapping/offline/segformer_image.py": true,
+    "semantic_mapping/runtime/semantic_posterior.py": true
+  },
+  "gazebo_shared_map": {
+    "keys_identical": true,
+    "alpha_identical": true
+  },
+  "query_acceptance": {
+    "floor": false,
+    "wall": false,
+    "door": false,
+    "chair": true,
+    "table": true,
+    "shelf": true,
+    "bed": true,
+    "other": false
+  },
+  "static_blockers": {
+    "nav_allow_unknown_true": true,
+    "controller_collision_detection_false": true,
+    "semantic_goal_and_robot_zeroing_present": true,
+    "training_electric_bicycle_binding_present": true,
+    "full_navigation_safety_accepted": false,
+    "E2_E3_ready": false
+  },
+  "semanticfusion_adapted_artifacts": {
+    "/home/yk/SemanticFusion/build-matched/SemanticFusionMatched": true,
+    "/home/yk/SemanticFusion/benchmark/run_map.sh": true,
+    "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261103_SemanticFusion统一前端对比/metrics.csv": true,
+    "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261103_SemanticFusion统一前端对比/summary.json": true
+  },
+  "historical_26_components": {
+    "B0": {
+      "candidate_count": 1,
+      "mixed_known_instance_candidates": 1,
+      "table_only_candidates": 0,
+      "localized_chair_candidates": 0,
+      "native_approachable_candidates": 0,
+      "chair_fragment_counts": {
+        "ChairA_01_001": 1,
+        "ChairA_01_002": 1,
+        "ChairA_01_003": 1,
+        "ChairA_01_004": 1
+      }
+    },
+    "B1": {
+      "candidate_count": 9,
+      "mixed_known_instance_candidates": 0,
+      "table_only_candidates": 2,
+      "localized_chair_candidates": 7,
+      "native_approachable_candidates": 3,
+      "chair_fragment_counts": {
+        "ChairA_01_001": 3,
+        "ChairA_01_002": 2,
+        "ChairA_01_003": 1,
+        "ChairA_01_004": 1
+      }
+    },
+    "control": {
+      "candidate_count": 1,
+      "mixed_known_instance_candidates": 1,
+      "table_only_candidates": 0,
+      "localized_chair_candidates": 1,
+      "native_approachable_candidates": 0,
+      "chair_fragment_counts": {
+        "ChairA_01_001": 1,
+        "ChairA_01_002": 1,
+        "ChairA_01_003": 1,
+        "ChairA_01_004": 1
+      }
+    }
+  },
+  "historical_goal_approach_audit": [
+    {
+      "id": "chair_00",
+      "robot_position_map": [
+        -0.10235389993864495,
+        0.04144457012673089,
+        0.0374466871491
+      ],
+      "approach_position_map": null,
+      "succeeded": false,
+      "safe_flag_from_semantic_policy": false,
+      "reason": "no_safe_approach",
+      "diagnostics": {
+        "low_weight_rejected": 299,
+        "low_confidence_rejected": 41,
+        "non_traversable_rejected": 280,
+        "ground_height_rejected": 1,
+        "total_voxels": 3841,
+        "distance_rejected": 0,
+        "traversable_candidates": 32,
+        "robot_side_rejected": 32,
+        "selected": 0
+      },
+      "seconds": 0.008569028000010803,
+      "actual_publish": false
+    }
+  ],
+  "validation_status": "PASS_CACHE_PREFLIGHT_ONLY",
+  "not_performed": [
+    "training",
+    "download",
+    "frontend inference",
+    "fusion/map replay",
+    "Gazebo/ROS startup",
+    "goal publication",
+    "robot motion",
+    "Nav2 acceptance"
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "version": "chair_navigation_v2_20261108",
+  "status": "FIXED_FOR_NEXT_CHAIR_TRIALS_NOT_YET_EXECUTED",
+  "task": "pre-explored closed-category chair navigation; any true same-class instance in completely registered task domain",
+  "primary_success_radius_m": 1.5,
+  "distance": "stopped robot base XY to registered visual surface XY footprint; not candidate centroid",
+  "approach_distance_m": {
+    "min": 1.3,
+    "desired": 1.4,
+    "max": 2.5
+  },
+  "arrival_tolerance_m": 0.25,
+  "tolerance_never_overrides_success_radius_or_geometry": true,
+  "line_of_sight": "at final camera pose, at least one unoccluded ray inside the actual RGB field of view reaches a registered chair visual surface; independent evaluator only",
+  "stop_window_sim_sec": 5,
+  "max_stop_displacement_m": 0.05,
+  "last_linear_speed_max_mps": 0.001,
+  "last_angular_speed_max_radps": 0.001,
+  "forbidden_contacts": "robot with furniture/walls/obstacles; normal feet-ground contacts allowed",
+  "require_action_succeeded": true,
+  "require_known_free_path_and_valid_footprint": true,
+  "query_timeout_sim_sec": 90,
+  "wall_timeout_sec": 300,
+  "absent_target_trials": "not scheduled until complete task-domain class/instance registry exists",
+  "X1_status_unchanged": "NO_GAIN under original strict target-position protocol",
+  "reported_separately": [
+    "candidate localization",
+    "approach point validity",
+    "planning",
+    "actual stopped robot task success",
+    "refusal",
+    "timeout",
+    "collision",
+    "unknown evidence"
+  ],
+  "geometric_world_trials": "separate PointGoal contract in batch config/protocol.json; no chair success claimed"
+}

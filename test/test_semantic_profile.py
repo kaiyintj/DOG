@@ -69,6 +69,14 @@ def test_queries_distinguish_capability_permission_and_missing_model():
     assert supported.supported_ids == frozenset({5, 6})
 
 
+def test_indoor_desk_posterior_supports_table_instead_of_unknown():
+    profile = open_profile('indoor7', {0: 'desk', 1: 'table', 2: 'cabinet'})
+    raw = torch.tensor([.6, .1, .3]).reshape(1, 3, 1, 1)
+    projected = profile.project_probabilities(raw).flatten()
+    torch.testing.assert_close(projected[4], torch.tensor(.7))
+    torch.testing.assert_close(projected[7], torch.tensor(.3))
+
+
 def test_profile_supplies_matching_map_metadata_without_changing_outdoor():
     outdoor = open_profile('outdoor13')
     indoor = open_profile('indoor7')

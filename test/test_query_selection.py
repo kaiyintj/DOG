@@ -1262,3 +1262,43 @@ def test_approach_snapshot_excludes_far_voxels_before_semantic_work():
     node.voxel_map.voxels[(20, 0, 0)]['pos'][0] = 99.0
     assert snapshot.voxels[0].position[0] == 2.0
     assert not snapshot.voxels[0].position.flags.writeable
+
+
+def test_query_source_hook_retries_image_time_tf_without_replaying_fusion():
+    from semantic_mapping.runtime.query_source_index import QuerySourceIndex
+    node, source, handle = make_clocked_fusion_node()
+    node.base_frame = 'base_link'
+    node.query_source_index = QuerySourceIndex(2)
+    node.pending_query_sources = deque(maxlen=2)
+    calls = []
+    ready = [False]
+
+    def historical_pose(target, frame, stamp):
+        calls.append((target, frame, stamp.nanoseconds))
+        if not ready[0]:
+            raise RuntimeError('future TF has not arrived')
+        result = np.eye(4)
+        result[0, 3] = stamp.nanoseconds / 1e9
+        return result
+
+    node._points_transform_matrix = historical_pose
+    point = np.array([[.01, .01, .01]])
+    try:
+        node.voxel_map.update(point, [1.], [6., 0.], timestamp_sec=10.,
+                              source_id=('camera', 9_950_000_000))
+        alpha = node.voxel_map.voxels[(0, 0, 0)]['alpha'].copy()
+        node._update_query_source_index(('camera', 9_950_000_000), 10_000_000_000)
+        assert not node.query_source_index.sources
+        assert len(node.pending_query_sources) == 1
+        ready[0] = True
+        node.voxel_map.last_effective_updates = {}
+        node._update_query_source_index(('camera', 10_050_000_000), 10_100_000_000)
+        view = node.query_source_index.supporting_views([(0, 0, 0)], 0)[0]
+        assert view['base_pose'][0][3] == 9.95
+        assert view['image_ns'] == 9_950_000_000
+        assert view['observation_ns'] == 10_000_000_000
+        assert all(ns == 9_950_000_000 for _, _, ns in calls)
+        np.testing.assert_array_equal(alpha, node.voxel_map.voxels[(0, 0, 0)]['alpha'])
+        assert not node.pending_query_sources
+    finally:
+        handle.unregister()

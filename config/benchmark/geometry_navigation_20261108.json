@@ -1,0 +1,24 @@
+{
+  "experiment": "Go2 geometric navigation and query-side source pose preparation",
+  "output": "/home/yk/ws/indoor_benchmark_runs/aws_small_house/20261108_几何导航底座与源位姿准备",
+  "config": "/home/yk/ws/src/semantic_mapping/config/nav2_sim_geometry_params.yaml",
+  "cases": [
+    "open",
+    "detour",
+    "blocked"
+  ],
+  "seeds": [
+    7,
+    17,
+    27
+  ],
+  "original_world_unchanged": true,
+  "new_worlds": "controlled geometric fixtures, not Small House",
+  "source_index_capacity": 32,
+  "pending_tf_capacity": 32,
+  "source_pose_timestamp": "source RGB identity stamp",
+  "source_index_is_not_traversability_proof": true,
+  "chair_contract": "/home/yk/ws/src/semantic_mapping/config/benchmark/chair_navigation_acceptance_v2_20261108.json",
+  "GT_used_for_control": false,
+  "contact_acceptance": "UNVERIFIED unless native contact payload is actually recorded"
+}

@@ -1,0 +1,29 @@
+schema_version: 1
+purpose: evaluation_only_local_visual_surface_reference
+world: aws_small_house
+roi_world_xyz: [5.4, -0.4, -0.15, 7.8, 3.4, 1.6]
+occlusion_context_world_xyz: [4.0, -1.0, -0.2, 8.0, 4.0, 3.0]
+surface_spacing_m: 0.05
+seed: 7
+classes: {0: floor, 1: wall, 3: chair, 4: table, 7: other}
+definitions:
+  chair: Entire chair visual surface, including cushion, back, legs and braces.
+  table: Entire kitchen table visual surface, including top, underside, legs and braces.
+  floor: FloorB visible mesh, without relabeling rugs or furniture as floor.
+  wall: HouseWallB visual mesh; mounted pictures remain separate other objects.
+  other: Tableware and portrait meshes; not ignored or relabeled as their supporting furniture.
+instances:
+  ChairA_01_001: chair
+  ChairA_01_002: chair
+  ChairA_01_003: chair
+  ChairA_01_004: chair
+  KitchenTable_01_001: table
+  FloorB_01_001: floor
+  HouseWallB_01_001: wall
+  PortraitB_02: other
+  PortraitA_02: other
+  PortraitD_02: other
+  Tableware_01_001: other
+label_rule: Nearest visual triangle at recorded GT camera pose; outside-ROI hits occlude but score as ignore.
+surface_rule: Clip actual visual triangles to ROI; sample independently of observations and predictions; retain mixed voxels.
+algorithm_input: false

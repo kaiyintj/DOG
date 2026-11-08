@@ -1,0 +1,81 @@
+{
+  "date": "2026-11-06",
+  "timezone": "Asia/Taipei",
+  "purpose": "Evidence attribution A-F and at most 20 frozen representative voxels, not a new fusion method",
+  "scenes": {
+    "06b5863f73": {
+      "source": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261102_质量视角几何改进/shared_input",
+      "events": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261103_错误证据追踪与单机制改进/events.npz",
+      "labels": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261105_RSEM最小风险信息冻结迁移检验/evaluation/labels_06b5863f73.npz",
+      "LP": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261103_错误证据追踪与单机制改进/input_feasibility.json"
+    },
+    "1ada7a0617": {
+      "source": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261105_独立办公室1ada7a0617冻结四方法验证/shared_cache",
+      "events": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261105_独立办公室1ada7a0617冻结四方法验证/events.npz",
+      "labels": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261105_RSEM最小风险信息冻结迁移检验/evaluation/labels_1ada7a0617.npz",
+      "LP": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261105_独立办公室1ada7a0617冻结四方法验证/analysis/nonnegative_weight_upper_bound.csv"
+    }
+  },
+  "source_commit": "d3270870c5ad8b0e5179cab87bb9e4ae16abb6f6 plus preserved working tree; core snapshots must match office freeze",
+  "scope": "Frozen B2 predictions, B0 control, original GT aliases, full mesh evaluation and pure-voxel diagnostic definitions unchanged. No SegFormer, VoxelMap.update, LP, fusion candidate, training, collection, parameter search or Nav2/Gazebo/Goal Bridge operation.",
+  "reuse": {
+    "geometry_functions": {
+      "source": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261103_前端像素与空间关联归因/config/attribute_frontend.py",
+      "functions": [
+        "recover_pixels",
+        "read_triangles",
+        "ray_reference"
+      ]
+    },
+    "bedroom_865_point_provenance": "/home/yk/ws/indoor_benchmark_runs/scannetpp/20261103_前端像素与空间关联归因/point_provenance.npz",
+    "bedroom_native150_and_images": "Only the existing four sampled frames and nine case artifacts; do not infer new native probabilities",
+    "office_point_votes_and_input_sufficiency": "Reuse events.npz point_votes and analysis/voxel_input_sufficiency.csv for exact closure",
+    "historical_positive_controls": "Bedroom historical case07 floor point in table voxel, case03 table surface/native wall; reuse saved ray and image, no model or ray rerun for these controls"
+  },
+  "diagnostic_thresholds": {
+    "near_labeled_vertex_m": 0.05,
+    "measured_depth_edge_m": 0.1,
+    "projection_grid_residual_depth_pixels": 0.01,
+    "source_stride": 2,
+    "posterior_high_confidence": 0.7,
+    "strong_ray_depth_discrepancy_m": 0.1,
+    "ray_depth_agreement_m": 0.05,
+    "origin": "All geometric margins inherit the existing Nov3 attribution or original voxel half-width; no threshold selection or sensitivity sweep"
+  },
+  "classification": {
+    "A": "Exact frozen ontology flags (office chair/REMOVE), plus existing sampled native150-to-project pooling evidence. Protocol mismatch is not necessarily network error.",
+    "B": "Point-posterior mismatch with same-class near labeled mesh and >5cm nearest differently-labeled vertex is a mesh-interior semantic discrepancy proxy. No independent 2D semantic GT => confirmed network-error fraction is N/A, not all mismatches.",
+    "C": "Projection index inconsistency, nearest-labeled-surface class mismatch within5cm, off-full-mesh-vertex distance>5cm, or measured depth edge. These are non-exclusive proxies. Selected GT-ray checks can support correspondence/depth discrepancy, not an online GT filter.",
+    "D": "At least one point argmax agrees with voxel GT but same source aggregate argmax disagrees; exact aggregation loss relative to voxel reference, not proof that the visible pixel GT is correct.",
+    "E": "Correct source posterior exists yet final B2 is wrong (potential selection bottleneck); B0 correct/B2 wrong is direct matched arithmetic harm (narrow confirmed choice effect).",
+    "F": "Root cause unresolved wherever no independent visible-surface label/causal sensor correspondence exists; coexists with A-E proxies. Mixed/unreferenced voxels remain GT-unknown, not automatically errors."
+  },
+  "samples": {
+    "maximum_per_scene": 10,
+    "per_cohort": 2,
+    "cohorts": [
+      "B2_harms_B0",
+      "B2_helps_B0",
+      "LP_impossible_error",
+      "posterior_max_ge_0.7_error",
+      "correct_controls"
+    ],
+    "first_selection": "Known7 preferred, then highest unique-source count, lexicographic voxel key tie break, never repeated voxel across cohorts",
+    "second_selection": "Prefer a different GT class from first; then same source-count/key rule; no lowering thresholds if absent",
+    "correct_controls": "Match GT class of first harmed and first LP-impossible selected voxel; smallest absolute source-count difference, then spatial distance, then voxel key. Missing match stays missing.",
+    "event_A": "Maximum actual admitted budget, earliest frame tie break, no GT selection",
+    "event_B": "Earliest D-loss source if present; otherwise maximum JS disagreement from event_A source; no duplicate event",
+    "point_A": "Highest q point within event_A, cache index tie break",
+    "point_B": "If D source, highest-q GT-compatible predicted point; otherwise highest q. This GT use is only offline CASE DISPLAY, never prediction or a proposed online rule.",
+    "ray_budget": "At most 2 diagnostic rays per selected voxel. Reuse exact old ray result when the frame/point index matches an existing case."
+  },
+  "review": "All new visible-pixel semantic/occlusion judgements remain PENDING independent human/2D annotation. Generate marked RGB review crops and explicit queue; do not auto-approve a case from RGB appearance.",
+  "denominators": "Both all8 and known7 pure-GT final error/correct cohorts. Point, source-event and voxel counts separate; A-F overlap, never sum to causal percentages. Small selected samples are illustrative, not unbiased rate estimates.",
+  "online_boundary": "Same-depth backprojection/reprojection is a numerical closure test, not independent evidence of correct RGB/LiDAR surface ownership. GT mesh-ray visibility exists for diagnosis only. Source pose consistency/point normals/depth edges are observable but already tested related surface/soft-association/RSEM ideas cannot be relabeled as new wins.",
+  "decision_options": [
+    "CONTINUE",
+    "REPOSITION",
+    "STOP"
+  ],
+  "no_new_method_this_round": true
+}
