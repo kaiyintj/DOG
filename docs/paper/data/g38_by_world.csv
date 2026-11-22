@@ -1,0 +1,13 @@
+world,arm,planned,scored,success,wrong_publication,no_publication,infra_failure,contact_episodes,wrong_publication_nearest_confuser,unverified
+original,none,20,20,8,8,2,0,1,5,0
+original,near,20,20,6,1,11,0,0,1,0
+original,static,20,20,8,2,6,0,2,1,0
+v4,none,12,12,3,5,1,0,0,5,0
+v4,near,12,12,3,1,8,0,2,1,0
+v4,static,12,12,5,0,2,0,0,0,0
+v5,none,12,12,4,8,0,0,0,7,0
+v5,near,12,12,3,2,6,0,2,2,0
+v5,static,12,12,4,2,3,0,0,2,0
+v6,none,12,12,3,7,0,0,0,6,0
+v6,near,12,12,5,4,3,0,3,4,0
+v6,static,12,12,4,2,1,0,1,1,0

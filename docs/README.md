@@ -1,5 +1,7 @@
 # 文档导航与精简建议
 
+**2026 年 11 月论文写作入口：**[低机位四足目标导航与原地复核](paper/README.md)。当前方案、主要实验结果、文献和便携数据均从这里查找。
+
 目录审核：2026-10-26。覆盖本目录全部文件的归属、用途与本地链接；不是重新验收代码、实验或外部文献。保留既有正文，仅修正两处改名后的报告链接。
 
 **当前研究阅读顺序：**[融合规则](FUSION_EVIDENCE_BUDGET.md) → [10 月 26 日细化审查](research/SEMANTIC_FUSION_REFINEMENT_REVIEW_20261026.md) → 按需读[方法草稿](research/QUALITY_AWARE_BOUNDED_EVIDENCE_METHODS_20261024.md)或 [ScanNet++ 小样本方案](research/SCANNETPP_FUSION_FEASIBILITY_20261026.md)。运行时查 [RUNBOOK](RUNBOOK.md)，实机查 [Lite3 交接](LITE3_REAL_HANDOFF.md)。

@@ -1,0 +1,13 @@
+truth_group,rule,events,ACCEPT,REJECT,NO_EVIDENCE,second_unobserved
+same_class_within_1_5m,main,88,59,20,9,0
+same_class_within_1_5m,majority,88,53,26,9,0
+same_class_within_1_5m,same_model,88,80,0,8,0
+same_class_within_1_5m,single_frame,88,54,21,13,3
+confuser,main,11,1,6,4,0
+confuser,majority,11,0,7,4,0
+confuser,same_model,11,7,0,4,0
+confuser,single_frame,11,1,6,4,0
+other,main,22,11,4,7,0
+other,majority,22,10,5,7,0
+other,same_model,22,15,0,7,0
+other,single_frame,22,10,3,9,0

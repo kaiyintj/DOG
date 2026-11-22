@@ -1,5 +1,7 @@
 # semantic_mapping
 
+**论文写作入口：**[低机位四足机器人目标导航与原地复核](docs/paper/README.md)，包含当前方案、实验结果、相关文献及便携数据。
+
 ROS 2 Humble semantic mapping and language navigation for quadruped robots.
 The maintained path is:
 
