@@ -1,0 +1,5 @@
+batch,n_episodes,n_target_verify_events,n_target_perceptual_rejects,n_target_blacklisted,n_confuser_blacklisted,distance_logged
+G3.6,56,155,33,6,16,yes
+G3.8,56,149,34,10,18,yes
+G3.9_D,36,92,21,5,12,yes
+TOTAL,148,396,88,21,46,yes

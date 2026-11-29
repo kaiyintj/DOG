@@ -1,0 +1,47 @@
+{
+  "version": "small_house_navigation_v3_20261110",
+  "status": "T3_PRIME_PROSPECTIVE",
+  "task": "Closed-category navigation to any registered instance of target_class",
+  "primary_success_radius_m": 1.5,
+  "distance": "stopped robot base XY to registered visual surface XY footprint; not candidate centroid",
+  "approach_distance_m": {
+    "min": 1.3,
+    "desired": 1.4,
+    "max": 2.5
+  },
+  "arrival_tolerance_m": 0.25,
+  "tolerance_never_overrides_success_radius_or_geometry": true,
+  "line_of_sight": "At the final camera pose an unobstructed in-FOV ray reaches the same registered instance used for distance",
+  "stop_window_sim_sec": 5,
+  "max_stop_displacement_m": 0.05,
+  "last_linear_speed_max_mps": 0.001,
+  "last_angular_speed_max_radps": 0.001,
+  "forbidden_contacts": "Any Go2 link contacting a world model outside the v5 support allowlist",
+  "require_action_succeeded": true,
+  "require_plan": true,
+  "require_known_free_path_and_valid_footprint": false,
+  "query_timeout_sim_sec": 90,
+  "wall_timeout_sec": 300,
+  "absent_target_trials": "not scheduled until complete task-domain class/instance registry exists",
+  "reported_separately": [
+    "candidate localization",
+    "approach point validity",
+    "planning",
+    "actual stopped robot task success",
+    "refusal",
+    "timeout",
+    "collision",
+    "unknown evidence"
+  ],
+  "target_class": "table",
+  "contact_audit": "In-process Gazebo v5 with continuous coverage through the observed episode",
+  "allowed_contact_models": [
+    "ground",
+    "FloorB_01_001",
+    "Carpet_01_001",
+    "Carpet_01_002"
+  ],
+  "feasibility": "Recorded Nav2 path and matched accepted/succeeded action under the archived LiDAR geometry profile with footprint, RPP collision check, track_unknown_space true, allow_unknown false",
+  "require_normal_foot_contacts": false,
+  "wrong_publication_surface_distance_m": 1.5
+}

@@ -1,57 +1,24 @@
 """Indoor simulation configuration preserves the platform safety chain."""
 
+import os
 from pathlib import Path
 import runpy
 
 import pytest
 import yaml
 
-from semantic_mapping.runtime.semantic_profile_ros import load_semantic_contract
-
-
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_indoor_preset_selects_one_profile_without_repeating_class_metadata():
-    with (PROJECT_ROOT / 'config/semantic_mapping_sim_indoor.yaml').open() as stream:
+def test_ovn_profile_keeps_simulator_sensor_topics_and_extrinsics():
+    with (PROJECT_ROOT / 'config/ovn_sim.yaml').open() as stream:
         preset = yaml.safe_load(stream)
-    assert 'clip_node' not in preset
-    for name in ('segformer_node', 'ga_bsvm_node', 'active_perception_node'):
-        parameters = preset[name]['ros__parameters']
-        assert parameters['ontology_profile'] == 'indoor7'
-        assert load_semantic_contract(parameters).profile.K == 8
-        assert not {'num_classes', 'vocab', 'semantic_costs'}.intersection(parameters)
-    frontend = preset['segformer_node']['ros__parameters']
-    mapper = preset['ga_bsvm_node']['ros__parameters']
-    active = preset['active_perception_node']['ros__parameters']
-    assert frontend['model_id'] == 'nvidia/segformer-b0-finetuned-ade-512-512'
-    assert mapper['semantic_backend'] == 'segformer'
-    assert mapper['segformer_use_full_posterior'] is True
-    assert mapper['query_require_safe_approach'] is True
-    # Far-side dining-chair goals led the body into table legs in real runs.
-    # A cluster without robot-side floor must leave selection to the next one.
-    assert mapper['query_prefer_robot_side'] is True
-    assert mapper['query_require_robot_side'] is True
-    assert mapper['query_face_target'] is False
-    assert 'query_require_direct_path' not in mapper
-    assert mapper['query_require_robot_pose_for_approach'] is True
-    assert active['nav_cmd_vel_topic'] == '/cmd_vel'
-    assert active['cmd_vel_topic'] == '/cmd_vel_champ'
-    assert active['cmd_vel_timeout_sec'] == 0.25
-    with (PROJECT_ROOT / 'config/semantic_mapping_sim_livox.yaml').open() as stream:
-        outdoor = yaml.safe_load(stream)['ga_bsvm_node']['ros__parameters']
-    for key in (
-        'camera_k', 'lidar_to_camera_translation', 'lidar_to_camera_quaternion',
-        'pointcloud_topic', 'pointcloud_frame', 'imu_topic',
-    ):
-        assert mapper[key] == outdoor[key]
 
-
-def test_simulation_global_costmap_does_not_promote_transient_cloud_to_blocking_layer():
-    with (PROJECT_ROOT / 'config/nav2_sim_params.yaml').open() as stream:
-        params = yaml.safe_load(stream)
-    global_map = params['global_costmap']['global_costmap']['ros__parameters']
-    assert global_map['plugins'] == ['semantic_layer', 'inflation_layer']
+    assert preset['image_topic'] == '/d435i/image_raw'
+    assert preset['pointcloud_topic'] == '/livox/lidar'
+    assert preset['pointcloud_frame'] == 'mid360_link'
+    assert preset['lidar_to_camera_translation'] == [0.0, 0.06, -0.20]
+    assert preset['lidar_to_camera_quaternion'] == [0.5, -0.5, 0.5, 0.5]
 
 
 def test_simulation_goal_checker_terminates_on_standoff_position():
@@ -64,9 +31,8 @@ def test_simulation_goal_checker_terminates_on_standoff_position():
     assert 'yaw_goal_tolerance' not in checker
 
 
-@pytest.mark.parametrize('full_posterior', ['true', 'false'])
 def test_simulation_launch_composes_existing_chain_and_rejects_unknown_profile(
-    monkeypatch, tmp_path, full_posterior,
+    monkeypatch, tmp_path,
 ):
     import ament_index_python.packages
     from launch import LaunchContext
@@ -77,7 +43,6 @@ def test_simulation_launch_composes_existing_chain_and_rejects_unknown_profile(
     from launch.events import Shutdown
     from launch.events.process import ProcessExited
     from launch_ros.actions import Node
-    from launch_ros.utilities import evaluate_parameters
 
     monkeypatch.setenv('ROS_LOG_DIR', str(tmp_path / 'logs'))
     # Substitute only the external package index/filesystem, not launch logic.
@@ -92,7 +57,7 @@ def test_simulation_launch_composes_existing_chain_and_rejects_unknown_profile(
     context = LaunchContext()
     context.launch_configurations['ontology_profile'] = 'indoor7'
     context.launch_configurations['seed'] = '7'
-    context.launch_configurations['segformer_use_full_posterior'] = full_posterior
+    context.launch_configurations['verify_policy'] = 'static'
     for action in description.entities:
         if isinstance(action, DeclareLaunchArgument):
             action.execute(context)
@@ -100,22 +65,24 @@ def test_simulation_launch_composes_existing_chain_and_rejects_unknown_profile(
         action for action in description.entities if isinstance(action, OpaqueFunction))
     actions = composition.execute(context)
     nodes = [action for action in actions if isinstance(action, Node)]
-    assert [node.node_executable for node in nodes] == [
-        'sim_sensor_gate', 'segformer_node', 'ga_bsvm_node',
-    ]
-    fusion_parameters = evaluate_parameters(context, nodes[-1]._Node__parameters)
-    assert fusion_parameters[-1]['segformer_use_full_posterior'] is (full_posterior == 'true')
+    assert [node.node_executable for node in nodes] == ['sim_sensor_gate']
     included = [a for a in actions if isinstance(a, IncludeLaunchDescription)]
-    assert len(included) == 2  # FAST-LIO must not start before the sensor gate exits zero.
+    assert len(included) == 3  # FAST-LIO must not start before the sensor gate exits zero.
     arguments = [dict(action.launch_arguments) for action in included]
     assert arguments[0]['cmd_vel_topic'] == '/cmd_vel_champ'
     assert arguments[0]['publish_odom_tf'] == 'false'
     assert arguments[0]['seed'].perform(context) == '7'
     assert arguments[1]['odom_topic'] == '/Odometry'
-    assert arguments[1]['active_perception_params_file'].endswith(
-        'semantic_mapping_sim_indoor.yaml')
-    assert actions[-1].condition.evaluate(context) is True
+    assert 'params_file' not in arguments[1]
+    assert included[1].condition.evaluate(context) is True
+    assert arguments[2]['ovn_config'].perform(context).endswith('config/ovn_sim.yaml')
+    assert arguments[2]['verify_policy'].perform(context) == 'static'
     assert context.launch_configurations['ros_domain_id'] != '0'
+
+    context.launch_configurations['nav_params_file'] = '/tmp/custom_nav.yaml'
+    overridden = [action for action in composition.execute(context)
+                  if isinstance(action, IncludeLaunchDescription)]
+    assert dict(overridden[1].launch_arguments)['params_file'] == '/tmp/custom_nav.yaml'
 
     handler = next(a.event_handler for a in actions if isinstance(a, RegisterEventHandler))
     for returncode in (0, 1):
@@ -137,13 +104,57 @@ def test_simulation_launch_composes_existing_chain_and_rejects_unknown_profile(
             assert isinstance(followup[0].event, Shutdown)
 
     context.launch_configurations['ontology_profile'] = 'mistyped_profile'
-    with pytest.raises(ValueError, match='profile'):
-        composition.execute(context)
+    profile = next(action for action in description.entities
+                   if isinstance(action, DeclareLaunchArgument) and action.name == 'ontology_profile')
+    with pytest.raises(RuntimeError, match='ontology_profile'):
+        profile.execute(context)
 
     context.launch_configurations['ontology_profile'] = 'indoor7'
-    context.launch_configurations['world'] = 'school_parking_lot'
-    with pytest.raises(ValueError, match='requires ontology_profile=outdoor13'):
+    context.launch_configurations['world'] = str(tmp_path / 'missing.world')
+    with pytest.raises(FileNotFoundError, match='Gazebo world not installed'):
         composition.execute(context)
+
+
+def test_hospital_world_resolves_both_model_directories(monkeypatch, tmp_path):
+    import ament_index_python.packages
+    from launch import LaunchContext
+    from launch.actions import (
+        DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction,
+        SetEnvironmentVariable,
+    )
+    from launch.utilities import perform_substitutions
+
+    monkeypatch.setenv('ROS_LOG_DIR', str(tmp_path / 'logs'))
+    hospital = tmp_path / 'aws_robomaker_hospital_world'
+    world = hospital / 'worlds/hospital.world'
+    world.parent.mkdir(parents=True)
+    world.write_text('<sdf version="1.6"><world name="test"/></sdf>')
+    monkeypatch.setattr(
+        ament_index_python.packages, 'get_package_share_directory',
+        lambda name: str(PROJECT_ROOT if name == 'semantic_mapping' else tmp_path / name),
+    )
+    entry = runpy.run_path(str(PROJECT_ROOT / 'launch/semantic_sim.launch.py'))
+    description = entry['generate_launch_description']()
+    context = LaunchContext()
+    context.launch_configurations.update({'world': 'aws_hospital', 'world_init_x': '2.0'})
+    for action in description.entities:
+        if isinstance(action, DeclareLaunchArgument):
+            action.execute(context)
+    composition = next(
+        action for action in description.entities if isinstance(action, OpaqueFunction))
+    actions = composition.execute(context)
+    gazebo = next(action for action in actions if isinstance(action, IncludeLaunchDescription))
+    arguments = dict(gazebo.launch_arguments)
+    assert arguments['world'] == str(world)
+    assert arguments['world_init_x'] == '2.0'
+    model_path = next(
+        action for action in actions
+        if isinstance(action, SetEnvironmentVariable)
+        and perform_substitutions(context, action.name) == 'GAZEBO_MODEL_PATH'
+    )
+    assert perform_substitutions(context, model_path.value).split(os.pathsep)[:2] == [
+        str(hospital / 'models'), str(hospital / 'fuel_models'),
+    ]
 
 
 def test_simulation_launch_manual_mode_omits_nav2_and_command_writer(monkeypatch, tmp_path):
@@ -174,12 +185,10 @@ def test_simulation_launch_manual_mode_omits_nav2_and_command_writer(monkeypatch
         action for action in description.entities if isinstance(action, OpaqueFunction))
     actions = composition.execute(context)
     nodes = [action for action in actions if isinstance(action, Node)]
-    assert [node.node_executable for node in nodes] == [
-        'sim_sensor_gate', 'segformer_node', 'ga_bsvm_node',
-    ]
+    assert [node.node_executable for node in nodes] == ['sim_sensor_gate']
     included = [action for action in actions if isinstance(action, IncludeLaunchDescription)]
-    assert len(included) == 2
-    nav_include = included[-1]
+    assert len(included) == 3
+    nav_include = included[1]
     assert nav_include.condition.evaluate(context) is False
 
 
@@ -217,7 +226,7 @@ def test_delayed_fastlio_rviz_selection_survives_go2_rviz_override(
         action for action in description.entities if isinstance(action, OpaqueFunction))
     actions = composition.execute(context)
     included = [action for action in actions if isinstance(action, IncludeLaunchDescription)]
-    assert len(included) == 2
+    assert len(included) == 3
     nodes = [action for action in actions if isinstance(action, Node)]
     gate = next(node for node in nodes if node.node_executable == 'sim_sensor_gate')
     handler = next(action.event_handler for action in actions

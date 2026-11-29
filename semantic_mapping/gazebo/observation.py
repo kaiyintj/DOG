@@ -12,32 +12,29 @@ from geometry_msgs.msg import Pose, PoseStamped, Twist
 from lifecycle_msgs.srv import GetState
 from livox_ros_driver2.msg import CustomMsg
 from nav2_msgs.action import NavigateToPose
-from nav_msgs.msg import OccupancyGrid, Odometry, Path
+from nav_msgs.msg import Odometry, Path
 import numpy as np
 import rclpy
 from scipy.spatial.transform import Rotation
-from rcl_interfaces.msg import Log
 from rclpy.action import ActionClient
 from rclpy.clock import Clock, ClockType
 from rclpy.context import Context
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rosgraph_msgs.msg import Clock as ClockMessage
 from sensor_msgs.msg import CameraInfo, Image, Imu, PointCloud2
-from std_msgs.msg import Float32, String
+from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
 
 from semantic_mapping.gazebo.indoor_benchmark import (
     MAX_POSE_PAIR_SKEW_SEC,
     _pose_matrix,
 )
-from semantic_mapping.runtime.semantic_posterior import posterior_image_to_array
-from semantic_mapping.runtime.semantic_profile import open_profile
-from semantic_mapping.runtime.semantic_profile_ros import (
-    read_semantic_capability, semantic_capability_qos,
-)
+from semantic_mapping.runtime.timing import Timing, stamp_ns
+
+OVN_INPUTS = ('rgb', 'registered', 'ovn_observations')
 
 
 def _stamp(message):
@@ -65,60 +62,53 @@ class BenchmarkObserver(Node):
         self.ros_executor = SingleThreadedExecutor(context=self.ros_context)
         self.ros_executor.add_node(self)
         self.case = case
-        self.profile = open_profile(case['ontology_profile'])
+        self.timing = Timing('observer')
         self.recording = {'termination': 'startup_timeout', 'readiness': {'passed': False},
                           'query': {'sent': False, 'ack': None}, 'target_poses': [],
                           'goal_poses': [], 'bridge_events': [], 'counts': {},
                           'control': {}}
         self.last = {}
-        history_size = 20000 if case.get('motion_revisit') else 3000
-        self.poses = {'truth': deque(maxlen=history_size), 'estimate': deque(maxlen=history_size)}
+        self.ovn_terminal = None
+        self.poses = {'truth': deque(maxlen=20000), 'estimate': deque(maxlen=20000)}
         self.latest_rgb = None
         self.output_directory = None
         self.odom_tf_seen = False
         self.urdf_base_is_root = False
-        self.capability = None
         self.clock_wall = None
         self.first_estimate_stamp = None
         self.service_status = {}
         self.pending = {}
         streams = {
             'rgb': (Image, '/d435i/image_raw'), 'imu': (Imu, '/imu/data'),
-            'lidar': (CustomMsg, '/livox/lidar'), 'registered': (PointCloud2, '/cloud_registered'),
-            'posterior': (Image, '/segformer/project_posterior'),
-            'semantic': (PointCloud2, '/semantic_cloud'),
-            'costmap': (OccupancyGrid, '/semantic_cost_map'),
+            'lidar': (CustomMsg, '/livox/lidar'),
+            'registered': (PointCloud2, '/cloud_registered_body'),
             'truth': (Odometry, '/odom/ground_truth'), 'estimate': (Odometry, '/Odometry'),
         }
+        self.recording['clock_gaps'] = {}
+        self.create_subscription(String, '/ovn/observations', self._ovn_observation, 10)
         for name, (kind, topic) in streams.items():
             self.create_subscription(
                 kind, topic, partial(self._sensor, name), qos_profile_sensor_data)
         self.create_subscription(ClockMessage, '/clock', self._on_clock, qos_profile_sensor_data)
-        self.create_subscription(String, '/segformer/semantic_capability', self._capability,
-                                 semantic_capability_qos())
         self.create_subscription(TFMessage, '/tf', self._tf, qos_profile_sensor_data)
-        self.create_subscription(TFMessage, '/tf_static', self._tf, semantic_capability_qos())
-        self.create_subscription(String, '/robot_description', self._description,
-                                 semantic_capability_qos())
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(TFMessage, '/tf_static', self._tf, latched)
+        self.create_subscription(String, '/robot_description', self._description, latched)
         for key, topic in (('target_poses', '/query_target_pose'), ('goal_poses', '/goal_pose')):
             self.create_subscription(PoseStamped, topic, partial(self._target, key), 10)
         self.create_subscription(String, '/nav_goal_bridge/status', self._bridge, 10)
+        self.recording['ovn_status'] = []
+        self.create_subscription(String, '/ovn/status', self._ovn_status, 10)
         self.create_subscription(Path, '/plan', self._plan, 10)
         self.create_subscription(
-            Twist, '/cmd_vel', partial(self._command, 'nav_cmd'), 10)
+            Twist, '/cmd_vel_nav', partial(self._command, 'nav_cmd'), 10)
         self.create_subscription(
             Twist, '/cmd_vel_champ', partial(self._command, 'filtered_cmd'), 10)
-        self.create_subscription(
-            Float32, '/semantic_speed_scale', self._speed_scale, 10)
-        self.create_subscription(
-            String, '/perception_mode', self._perception_mode, 10)
-        self.create_subscription(Log, '/rosout', self._log, 100)
         self.query_publisher = self.create_publisher(String, '/text_query', 10)
-        self.create_subscription(String, '/semantic_confirmation/status', self._confirmation, 10)
         self.create_subscription(CameraInfo, '/d435i/camera_info', self._camera_info,
                                  qos_profile_sensor_data)
         if case.get('motion_revisit'):
-            self.motion_publisher = self.create_publisher(Twist, '/cmd_vel', 10)
+            self.motion_publisher = self.create_publisher(Twist, '/cmd_vel_nav', 10)
         if case.get('mapping_pitch_rad'):
             self.body_pose_publisher = self.create_publisher(Pose, '/body_pose', 10)
         self.navigation = ActionClient(self, NavigateToPose, '/navigate_to_pose')
@@ -150,8 +140,26 @@ class BenchmarkObserver(Node):
         stamp = message.clock.sec + message.clock.nanosec * 1e-9
         if stamp < self.recording.get('sim_time', 0):
             raise ValueError('Simulation clock moved backwards')
+        wall = time.monotonic()
+        if 'clock_gaps' in self.recording and self.clock_wall is not None:
+            phase = 'after_query' if self.recording['query']['sent'] else 'before_query'
+            gap = wall - self.clock_wall
+            gaps = self.recording['clock_gaps']
+            if phase not in gaps or gap > gaps[phase]['gap_wall_sec']:
+                gaps[phase] = {'gap_wall_sec': gap, 'end_sim_sec': stamp}
         self.recording['sim_time'] = stamp
-        self.clock_wall = time.monotonic()
+        self.clock_wall = wall
+        if getattr(self, 'timing', None):
+            self.timing.clock(message.clock)
+
+    def _ovn_observation(self, _message):
+        stamp = self.recording.get('sim_time', 0.)
+        self.last['ovn_observations'] = (stamp, time.monotonic())
+        counts = self.recording['counts']
+        counts['ovn_observations'] = counts.get('ovn_observations', 0) + 1
+        if self.timing:
+            self.timing.emit('received', stream='ovn_observations',
+                             clock_ns=round(stamp * 1e9), sim_ns=round(stamp * 1e9))
 
     def _sensor(self, name, message):
         if name == 'rgb' and self.case.get('motion_revisit'):
@@ -164,30 +172,16 @@ class BenchmarkObserver(Node):
             self.poses[name].append(value)
             if name == 'estimate' and self.first_estimate_stamp is None:
                 self.first_estimate_stamp = value['stamp']
-        elif name == 'posterior':
-            array = posterior_image_to_array(message, expected_classes=self.profile.K)
-            if (not np.isfinite(array).all() or np.min(array) < 0
-                    or not np.allclose(array.sum(axis=-1), 1, atol=1e-3)):
-                raise ValueError('Invalid full semantic posterior')
-            fractions = np.bincount(array.argmax(axis=-1).ravel(), minlength=self.profile.K)
-            self.recording['posterior'] = {
-                'encoding': message.encoding, 'K': self.profile.K,
-                'argmax_pixel_fractions': dict(zip(
-                    self.profile.classes, (fractions / fractions.sum()).tolist())),
-            }
         elif name == 'lidar' and (message.point_num == 0 or not message.points):
             return
-        elif name in ('rgb', 'registered', 'semantic', 'costmap') and not message.data:
+        elif name in ('rgb', 'registered') and not message.data:
             return
         self.last[name] = (_stamp(message), time.monotonic())
+        if name in ('estimate', 'rgb', 'registered') and getattr(self, 'timing', None):
+            self.timing.emit('received', stream=name, header_ns=stamp_ns(message.header.stamp),
+                             sim_ns=round(self.recording.get('sim_time', 0.) * 1e9))
         counts = self.recording['counts']
         counts[name] = counts.get(name, 0) + 1
-
-    def _capability(self, message):
-        self.capability = read_semantic_capability(message, self.profile)
-        if self.capability.checkpoint_id != self.case['checkpoint_path']:
-            raise ValueError('Loaded checkpoint differs from the pinned case snapshot')
-        self.recording['capability'] = json.loads(message.data)
 
     def _tf(self, message):
         for transform in message.transforms:
@@ -209,11 +203,6 @@ class BenchmarkObserver(Node):
             'frame': message.header.frame_id, 'width': message.width, 'height': message.height,
             'k': list(message.k), 'd': list(message.d),
             'distortion_model': message.distortion_model}
-
-    def _confirmation(self, message):
-        value = json.loads(message.data)
-        value['observed_sim_sec'] = self.recording.get('sim_time', 0)
-        self.recording.setdefault('confirmation_events', []).append(value)
 
     def _tf_authority_problem(self):
         # Humble's Python callback discards publisher metadata. In this fixed
@@ -265,6 +254,16 @@ class BenchmarkObserver(Node):
     def _bridge(self, message):
         self.recording['bridge_events'].append(json.loads(message.data))
 
+    def _ovn_status(self, message):
+        event = json.loads(message.data)
+        self.recording['ovn_status'].append(event)
+        if event['reason'] == 'query_received':
+            self.recording['query']['ack'] = 'accepted'
+        elif event['reason'] == 'unsupported_query':
+            self.recording['query']['ack'] = 'unsupported'
+        elif event['state'] == 'DONE' and event['reason'] != 'telemetry':
+            self.ovn_terminal = event['reason']
+
     def _command(self, name, message):
         values = (
             float(message.linear.x), float(message.linear.y),
@@ -285,18 +284,6 @@ class BenchmarkObserver(Node):
         stats['last'] = {'linear_x': values[0], 'linear_y': values[1],
                          'angular_z': values[2]}
 
-    def _speed_scale(self, message):
-        value = float(message.data)
-        if not math.isfinite(value) or not 0.0 <= value <= 1.0:
-            raise ValueError('Invalid semantic speed scale')
-        stats = self.recording['control'].setdefault('speed_scale', {
-            'count': 0, 'min': value, 'max': value, 'last': value,
-        })
-        stats['count'] += 1
-        stats['min'] = min(stats['min'], value)
-        stats['max'] = max(stats['max'], value)
-        stats['last'] = value
-
     def _plan(self, message):
         if not message.poses or not self.recording['goal_poses']:
             return
@@ -311,26 +298,6 @@ class BenchmarkObserver(Node):
         }
         if plan['last']['frame'] == goal['frame']:
             plan['last']['endpoint_to_goal_xy_m'] = math.dist(points[-1], goal['position'][:2])
-
-    def _perception_mode(self, message):
-        value = message.data.strip()
-        if not value:
-            raise ValueError('Empty perception mode')
-        mode = value.split(' ', 1)[0]
-        stats = self.recording['control'].setdefault('perception_mode', {
-            'count': 0, 'last': mode, 'counts': {},
-        })
-        stats['count'] += 1
-        stats['last'] = mode
-        stats['counts'][mode] = stats['counts'].get(mode, 0) + 1
-
-    def _log(self, message):
-        if message.name != 'ga_bsvm_node' or not self.recording['query']['sent']:
-            return
-        if message.msg.startswith('SegFormer query accepted:'):
-            self.recording['query']['ack'] = 'accepted'
-        elif message.msg.startswith('SegFormer query rejected ('):
-            self.recording['query']['ack'] = message.msg.split('(', 1)[1].split(')', 1)[0]
 
     def _poll_services(self):
         for name, client in self.service_clients.items():
@@ -351,26 +318,19 @@ class BenchmarkObserver(Node):
                            else GetState.Request())
                 self.pending[name] = client.call_async(request)
 
-    def _live_problem(self, require_fresh_service_status=True):
+    def _live_problem(self, require_fresh_service_status=True, *, starting=False):
         now = time.monotonic()
         sim = self.recording.get('sim_time', 0)
-        if self.clock_wall is None or now - self.clock_wall > 2:
-            return 'clock_not_live'
-        for name in ('rgb', 'imu', 'lidar', 'registered', 'posterior', 'semantic',
-                     'costmap', 'truth', 'estimate'):
-            stamp, wall = self.last.get(name, (0, 0))
-            # /clock wall freshness proves that simulation is still advancing;
-            # compare stamped streams in simulation time.  Their callback wall
-            # intervals expand when Gazebo's real-time factor is low.
-            max_age = 5.0 if name in ('posterior', 'semantic', 'costmap') else 2.0
-            if stamp <= 0 or not -.100001 <= sim - stamp <= max_age:
-                # Historical diagnostic only.  The return value represents the
-                # current readiness state and may recover on a later poll.
+        if self.clock_wall is None or (not starting and now - self.clock_wall > 2.0):
+            return 'clock_not_fresh'
+        for name in OVN_INPUTS:
+            if name not in self.last:
+                return f'{name}_not_fresh'
+            stamp, wall = self.last[name]
+            if not starting and sim - stamp > 5.0:
                 self.recording['last_freshness_failure'] = {
                     'stream': name, 'age_sim_sec': sim - stamp, 'age_wall_sec': now - wall}
                 return f'{name}_not_fresh'
-        if self.capability is None:
-            return 'capability_not_received'
         for name in self.service_clients:
             ready, wall = self.service_status.get(name, (False, 0))
             if not ready or (require_fresh_service_status and now - wall > 2):
@@ -379,7 +339,7 @@ class BenchmarkObserver(Node):
         if tf_problem:
             return tf_problem
         writers = self.get_publishers_info_by_topic('/cmd_vel_champ')
-        if len(writers) != 1 or writers[0].node_name != 'active_perception_node':
+        if len(writers) != 1 or writers[0].node_name != 'velocity_smoother':
             return 'final_command_writer_not_unique'
         if (not self.navigation.server_is_ready()
                 or self.query_publisher.get_subscription_count() != 1):
@@ -393,6 +353,8 @@ class BenchmarkObserver(Node):
             return 'map_warmup'
         summary = {}
         for name, threshold in (('truth', .2), ('estimate', .5)):
+            if name == 'truth' and self.case.get('gt_scoring_only'):
+                continue
             poses = [p for p in self.poses[name] if now - p['stamp'] <= 5]
             if len(poses) < 10 or poses[-1]['stamp'] - poses[0]['stamp'] < 4:
                 return 'stationary_window_incomplete'
@@ -460,10 +422,11 @@ class BenchmarkObserver(Node):
             return False
         # Pose feedback verifies the supported maneuver actually occurred and
         # returned level; it never determines the predeclared command sequence.
+        pose_checks = ('estimate',) if self.case.get('gt_scoring_only') else ('truth', 'estimate')
         mapping['completed'] = all(
             mapping['max_observed_pitch_rad'].get(name, 0) >= pitch * .7
             and abs(mapping.get(name + '_final_pitch_rad', math.inf)) <= .08
-            for name in ('truth', 'estimate'))
+            for name in pose_checks)
         return mapping['completed']
 
     def _stop_complete(self, paired):
@@ -629,7 +592,7 @@ class BenchmarkObserver(Node):
             if process.poll() is not None:
                 self.recording['termination'] = 'simulation_exited_before_ready'
                 return
-            problem = self._live_problem()
+            problem = self._live_problem(starting=True)
             if not problem:
                 if ('mapping_observation' in self.recording
                         or self._stationary_problem() is None):
@@ -649,7 +612,8 @@ class BenchmarkObserver(Node):
             return
         self.recording['readiness'].update(passed=True, wall_sec=time.monotonic() - start)
         alignment = self._paired_pose()
-        if alignment is None:
+        gt_scoring_only = self.case.get('gt_scoring_only')
+        if alignment is None and not gt_scoring_only:
             self.recording['termination'] = 'pose_pair_timeout'
             return
         self.recording['alignment'] = alignment
@@ -659,16 +623,23 @@ class BenchmarkObserver(Node):
         if self.case['expected'] == 'start_validation':
             self.recording['termination'] = 'start_validation_complete'
             return
-        world_from_odom = _pose_matrix(alignment['truth'], 'world') @ np.linalg.inv(
-            _pose_matrix(alignment['estimate'], 'odom'))
+        world_from_odom = None
+        if not gt_scoring_only:
+            world_from_odom = _pose_matrix(alignment['truth'], 'world') @ np.linalg.inv(
+                _pose_matrix(alignment['estimate'], 'odom'))
         if self.case.get('motion_revisit'):
             if not self._observe_motion(process, world_from_odom):
                 return
             self.destroy_publisher(self.motion_publisher)
         query_start, query_stamp = time.monotonic(), self.recording['sim_time']
         query = self.recording['query']
-        query.update(sent=True, stamp=query_stamp, text=self.case['query'])
+        query['input_at_query'] = {
+            name: self.recording['counts'].get(name, 0) for name in OVN_INPUTS
+        }
         self.query_publisher.publish(String(data=self.case['query']))
+        query.update(sent=True, stamp=query_stamp, text=self.case['query'])
+        if self.timing:
+            self.timing.emit('query_sent', sim_ns=round(query_stamp * 1e9))
         print(f'benchmark: query sent: {self.case["query"]}', flush=True)
         negative = self.case['expected'] == 'no_target_or_goal'
         duration = (self.case['negative_observation_wall_sec'] if negative
@@ -685,14 +656,8 @@ class BenchmarkObserver(Node):
             if process.poll() is not None or problem:
                 self.recording['termination'] = problem or 'simulation_exited'
                 break
-            terminal = next((e['event'] for e in reversed(self.recording['bridge_events'])
-                             if e['event'] in ('SUCCEEDED', 'ABORTED', 'CANCELED')), None)
-            confirmation = next((e for e in reversed(
-                self.recording.get('confirmation_events', []))
-                if e['event'] == 'TERMINATED'), None)
-            if (not negative and not self.recording['goal_poses'] and confirmation is not None
-                    and confirmation['state'] in ('unconfirmed', 'input_invalid')):
-                terminal = 'CONFIRMATION_TERMINATED'
+            terminal = ('SUCCEEDED' if self.ovn_terminal == 'navigation_succeeded'
+                        else self.ovn_terminal)
             if not negative and terminal is None:
                 if query['observed_sim_sec'] >= self.case['query_timeout_sim_sec']:
                     self.recording['termination'] = 'query_sim_timeout'
@@ -706,23 +671,19 @@ class BenchmarkObserver(Node):
                     self.recording.get('pose_pair_skipped', 0) + 1)
                 continue
             self.recording['final_robot'] = paired
-            estimate_world = (world_from_odom @ _pose_matrix(paired['estimate'], 'odom'))[:3, 3]
-            error = math.dist(estimate_world, paired['truth']['position'])
-            self.recording['max_robot_alignment_error_m'] = max(
-                error, self.recording.get('max_robot_alignment_error_m', 0))
-            if error > .5:
-                self.recording['termination'] = 'localization_diverged_during_query'
-                break
-            if not negative:
-                if terminal is not None:
-                    if terminal == 'CONFIRMATION_TERMINATED':
-                        if not self._stop_complete(paired):
-                            continue
-                        self.recording['termination'] = confirmation['state']
-                        break
-                    if terminal != 'SUCCEEDED' or self._stop_complete(paired):
-                        self.recording['termination'] = 'nav_terminal'
-                        break
+            if world_from_odom is not None:
+                estimate_world = (world_from_odom @ _pose_matrix(paired['estimate'], 'odom'))[:3, 3]
+                error = math.dist(estimate_world, paired['truth']['position'])
+                self.recording['max_robot_alignment_error_m'] = max(
+                    error, self.recording.get('max_robot_alignment_error_m', 0))
+                if error > .5:
+                    self.recording['termination'] = 'localization_diverged_during_query'
+                    break
+            if not negative and terminal is not None:
+                if terminal != 'SUCCEEDED' or self._stop_complete(paired):
+                    self.recording['termination'] = (
+                        'nav_terminal' if terminal == 'SUCCEEDED' else terminal)
+                    break
         else:
             if negative:
                 self.recording['termination'] = 'observation_complete'

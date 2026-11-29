@@ -6,6 +6,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 import numpy as np
+from scipy.spatial import ConvexHull
 from scipy.spatial.transform import Rotation
 
 
@@ -39,15 +40,11 @@ def _node_matrix(node):
 
 
 def load_dae_triangles(path):
-    """Apply mesh indices, scene-node transforms, up-axis and declared meter units."""
+    """Apply mesh indices, scene-node transforms and declared meter units."""
     root = ET.parse(path).getroot()
     namespace = {'d': root.tag.split('}')[0][1:]}
     unit = root.find('d:asset/d:unit', namespace)
     meter = 1.0 if unit is None else float(unit.get('meter', '1'))
-    up = root.findtext('d:asset/d:up_axis', 'Y_UP', namespace)
-    axis_rotation = {'Z_UP': np.eye(3),
-                     'Y_UP': Rotation.from_euler('x', 90, degrees=True).as_matrix(),
-                     'X_UP': Rotation.from_euler('y', -90, degrees=True).as_matrix()}[up]
     geometries = {}
     for geometry in root.findall('d:library_geometries/d:geometry', namespace):
         mesh = geometry.find('d:mesh', namespace)
@@ -93,7 +90,9 @@ def load_dae_triangles(path):
             triangles = geometries[instance.get('url').lstrip('#')]
             points = triangles.reshape(-1, 3)
             points = points @ matrix[:3, :3].T + matrix[:3, 3]
-            transformed.append((points * meter @ axis_rotation.T).reshape(-1, 3, 3))
+            # Gazebo's assets already encode their orientation in the visual
+            # scene. Applying COLLADA up_axis again rotates hospital meshes twice.
+            transformed.append((points * meter).reshape(-1, 3, 3))
         for child in node.findall('d:node', namespace):
             visit(child, matrix)
 
@@ -158,27 +157,116 @@ class GeometryReference:
                 'nearest_visual_surface_xyz': nearest.tolist()}
 
 
+def load_obj_triangles(path):
+    """Load Wavefront OBJ vertices and triangulate polygon faces."""
+    vertices = []
+    faces = []
+    for raw_line in Path(path).read_text(errors='ignore').splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith('#'):
+            continue
+        parts = line.split()
+        if parts[0] == 'v' and len(parts) >= 4:
+            vertices.append([float(parts[1]), float(parts[2]), float(parts[3])])
+        elif parts[0] == 'f' and len(parts) >= 4:
+            indexes = []
+            for token in parts[1:]:
+                index = int(token.split('/', 1)[0])
+                indexes.append(index - 1 if index > 0 else len(vertices) + index)
+            for offset in range(1, len(indexes) - 1):
+                faces.append([indexes[0], indexes[offset], indexes[offset + 1]])
+    if not vertices or not faces:
+        raise ValueError(f'OBJ mesh has no triangulatable faces: {path}')
+    return np.asarray(vertices, dtype=float)[np.asarray(faces, dtype=int)]
+
+
+def _resolve_model_dir(world_path, asset_uri):
+    world_root = Path(world_path).parent.parent
+    rel = asset_uri.split('://', 1)[1].lstrip('/')
+    for subdir in ('models', 'fuel_models'):
+        candidate = world_root / subdir / rel
+        if (candidate / 'model.sdf').is_file():
+            return candidate
+    return world_root / 'models' / rel
+
+
+def _resolve_mesh_path(uri_text, asset):
+    uri = uri_text.strip()
+    world_root = asset.parent.parent
+    if uri.startswith('file://'):
+        rel = uri[len('file://'):].lstrip('/')
+        for base in (world_root, asset):
+            candidate = base / rel
+            if candidate.is_file():
+                return candidate
+        return world_root / rel
+    if uri.startswith('model://'):
+        rel = uri[len('model://'):].lstrip('/')
+        model_name, sub_path = rel.split('/', 1)
+        if model_name == asset.name and (asset / sub_path).is_file():
+            return asset / sub_path
+        for subdir in ('models', 'fuel_models'):
+            candidate = world_root / subdir / model_name / sub_path
+            if candidate.is_file():
+                return candidate
+        return asset / sub_path
+    return asset / uri
+
+
+def _visual_triangles(geometry, asset):
+    mesh = geometry.find('mesh')
+    if mesh is not None:
+        mesh_path = _resolve_mesh_path(mesh.findtext('uri'), asset)
+        scale = np.fromstring(mesh.findtext('scale', '1 1 1'), sep=' ')
+        suffix = mesh_path.suffix.lower()
+        if suffix == '.dae':
+            triangles = load_dae_triangles(mesh_path)
+        elif suffix == '.obj':
+            triangles = load_obj_triangles(mesh_path)
+        else:
+            raise ValueError(f'Unsupported mesh format in {asset}: {mesh_path}')
+        return triangles * scale
+
+    sphere = geometry.find('sphere')
+    box = geometry.find('box')
+    cylinder = geometry.find('cylinder')
+    if sphere is not None:
+        radius = float(sphere.findtext('radius'))
+        azimuth = np.arange(10) * (2 * np.pi / 10)
+        polar = np.arange(1, 11) * (np.pi / 11)
+        rings = [(np.sin(p) * np.cos(a), np.sin(p) * np.sin(a), np.cos(p))
+                 for p in polar for a in azimuth]
+        vertices = radius * np.asarray(rings + [(0, 0, 1), (0, 0, -1)])
+    elif box is not None:
+        half_size = np.fromstring(box.findtext('size'), sep=' ') / 2
+        vertices = np.asarray([(x, y, z) for x in (-1, 1)
+                               for y in (-1, 1) for z in (-1, 1)]) * half_size
+    elif cylinder is not None:
+        radius = float(cylinder.findtext('radius'))
+        half_length = float(cylinder.findtext('length')) / 2
+        azimuth = np.arange(24) * (2 * np.pi / 24)
+        vertices = np.asarray([(radius * np.cos(a), radius * np.sin(a), z)
+                               for z in (-half_length, half_length) for a in azimuth])
+    else:
+        raise ValueError(f'Unsupported visual geometry in {asset}')
+    return vertices[ConvexHull(vertices).simplices]
+
+
 def load_target_references(case):
-    models = Path(case['world_path']).parent.parent / 'models'
     references = {}
     for target in case['targets']:
-        asset = models / target['asset'].split('://', 1)[1]
+        asset = _resolve_model_dir(case['world_path'], target['asset'])
         sdf = ET.parse(asset / 'model.sdf').getroot().find('model')
         parts = []
+        model_pose = np.fromstring(sdf.findtext('pose', '0 0 0 0 0 0'), sep=' ')
+        world_from_model = pose_matrix(target['pose']) @ pose_matrix(model_pose)
         for link in sdf.findall('link'):
             link_pose = np.fromstring(link.findtext('pose', '0 0 0 0 0 0'), sep=' ')
             for visual in link.findall('visual'):
-                mesh = visual.find('geometry/mesh')
-                if mesh is None:
-                    raise ValueError(
-                        f'Benchmark target requires an explicit visual mesh: {target["id"]}')
-                uri = mesh.findtext('uri').split('://', 1)[1].split('/', 1)[1]
-                triangles = load_dae_triangles(asset / uri)
-                scale = np.fromstring(mesh.findtext('scale', '1 1 1'), sep=' ')
+                triangles = _visual_triangles(visual.find('geometry'), asset)
                 visual_pose = np.fromstring(visual.findtext('pose', '0 0 0 0 0 0'), sep=' ')
-                matrix = (pose_matrix(target['pose']) @ pose_matrix(link_pose)
-                          @ pose_matrix(visual_pose))
-                points = triangles.reshape(-1, 3) * scale
+                matrix = world_from_model @ pose_matrix(link_pose) @ pose_matrix(visual_pose)
+                points = triangles.reshape(-1, 3)
                 parts.append((points @ matrix[:3, :3].T + matrix[:3, 3]).reshape(-1, 3, 3))
         references[target['id']] = GeometryReference(
             target['id'], target['class'], np.asarray(target['pose'][:3]), np.concatenate(parts))

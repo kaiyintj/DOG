@@ -5,9 +5,10 @@ import json
 import math
 import os
 from pathlib import Path
-import signal
 import socket
 import subprocess
+import sys
+import time
 import traceback
 from urllib.parse import urlparse
 import xml.etree.ElementTree as ET
@@ -16,6 +17,11 @@ import numpy as np
 import psutil
 from scipy.spatial.transform import Rotation
 import yaml
+
+from semantic_mapping.gazebo.experiment_run import (
+    OwnedExperiment, stop_owned_process as _stop_owned_process,
+)
+from semantic_mapping.runtime.ovn.verification import QUERY_CATEGORIES
 
 
 MAX_POSE_PAIR_SKEW_SEC = 0.15
@@ -144,7 +150,7 @@ def evaluate_case(case, recording):
     return result
 
 
-def _load_case(manifest_path, case_id):
+def _load_case(manifest_path, case_id, *, warmup_sim_sec=None):
     manifest = yaml.safe_load(manifest_path.read_text())
     if manifest.get('schema_version') != 1:
         raise ValueError('Unsupported benchmark manifest schema_version')
@@ -154,6 +160,10 @@ def _load_case(manifest_path, case_id):
     if len(matches) != 1:
         raise ValueError(f'Unknown case or duplicate id: {case_id}')
     case = {**manifest, **matches[0]}
+    if warmup_sim_sec is not None:
+        case['warmup_sim_sec'] = warmup_sim_sec
+    if case.get('query_backend') != 'ovn':
+        raise ValueError('Use an OVN manifest (query_backend: ovn); closed-set cases require their historical revision')
     case.pop('cases')
     starts = [entry for entry in case.pop('robot_starts') if entry['id'] == case['start']]
     if len(starts) != 1:
@@ -179,6 +189,8 @@ def _load_case(manifest_path, case_id):
         if model is None:
             raise ValueError(f'GT model missing: {target["gazebo_model"]}')
         pose = model.find('pose')
+        if pose is None:
+            pose = model.find('include/pose')
         if (pose is None or pose.get('relative_to', '') or pose.get('frame', '')
                 or [float(v) for v in pose.text.split()] != target['pose']
                 or model.findtext('include/uri') != target['asset']):
@@ -187,8 +199,12 @@ def _load_case(manifest_path, case_id):
     if case['expected'] not in (
             'navigation_success', 'no_target_or_goal', 'start_validation'):
         raise ValueError('Unsupported expected outcome')
-    if case.get('query_status') == 'accepted' and case['expected'] == 'no_target_or_goal':
-        if not absent_assets:
+    if case['expected'] != 'start_validation':
+        status = 'accepted' if case['query'].strip().lower() in QUERY_CATEGORIES else 'unsupported'
+        expected = 'accepted' if case['expected'] == 'navigation_success' else case['query_status']
+        if status != expected:
+            raise ValueError(f'Case expects {expected}, OVN gives {status}')
+        if case['expected'] == 'no_target_or_goal' and status == 'accepted' and not absent_assets:
             raise ValueError('Accepted absent-target control requires world_absent_assets')
     case.setdefault('startup_timeout_wall_sec', 180.0)
     case.setdefault('query_timeout_sim_sec', 90.0)
@@ -205,6 +221,8 @@ def _load_case(manifest_path, case_id):
         if not math.isfinite(pitch) or not 0 < pitch <= .3 or not math.isfinite(hold) or hold <= 0:
             raise ValueError('Mapping sweep requires pitch in (0,.3] and a positive hold')
     if case.get('motion_revisit'):
+        if case.get('gt_scoring_only'):
+            raise ValueError('The legacy motion revisit preflight requires live GT checks')
         motion = case['motion_revisit']
         for key in ('distance_m', 'turn_rad', 'hold_sim_sec', 'timeout_wall_sec'):
             if not math.isfinite(float(motion[key])) or float(motion[key]) <= 0:
@@ -221,76 +239,16 @@ def _load_case(manifest_path, case_id):
     return case
 
 
-def _stop_owned_process(process):
-    """Stop this launch's session, including children reparented after its exit."""
-    if process is None:
-        return []
-    try:
-        children = psutil.Process(process.pid).children(recursive=True)
-    except psutil.NoSuchProcess:
-        children = []
-    owned = {child.pid: child for child in children}
-    # Popen(start_new_session=True) makes the launch PID the session ID.
-    # Session membership survives reparenting; a late descendants() query does not.
-    for candidate in psutil.process_iter():
-        try:
-            if candidate.pid != process.pid and os.getsid(candidate.pid) == process.pid:
-                owned[candidate.pid] = candidate
-        except (ProcessLookupError, PermissionError):
-            continue
-    children = list(owned.values())
-    if process.poll() is None:
-        process.send_signal(signal.SIGINT)
-        try:
-            process.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            process.terminate()
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
-    else:
-        for child in children:
-            try:
-                child.send_signal(signal.SIGINT)
-            except psutil.NoSuchProcess:
-                pass
-    _, alive = psutil.wait_procs(children, timeout=1)
-    for child in alive:
-        try:
-            child.terminate()
-        except psutil.NoSuchProcess:
-            pass
-    _, alive = psutil.wait_procs(alive, timeout=3)
-    for child in alive:
-        try:
-            child.kill()
-        except psutil.NoSuchProcess:
-            pass
-    _, alive = psutil.wait_procs(alive, timeout=2)
-    remaining = []
-    for child in alive:
-        try:
-            if child.status() != psutil.STATUS_ZOMBIE:
-                remaining.append(child.pid)
-        except psutil.NoSuchProcess:
-            pass
-    return remaining
-
-
 def main(argv=None):
     """Run one fresh local simulation and write a non-overwriting result directory."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--manifest', required=True, type=Path)
     parser.add_argument('--case', required=True)
     parser.add_argument('--output', required=True, type=Path)
-    parser.add_argument('--confirmation-policy', choices=['none', 'always', 'age', 'age_quality'],
-                        default='none')
-    parser.add_argument(
-        '--fusion-input', choices=['full_posterior', 'hard_mask_confidence'],
-        default='full_posterior',
-        help='Compare existing fusion inputs while retaining the same navigation chain.')
+    parser.add_argument('--nav-params-file', type=Path,
+                        help='Override the default Go2 geometric Nav2 parameters file.')
+    parser.add_argument('--warmup-sim-sec', type=float,
+                        help='Override the manifest warmup duration in simulation seconds.')
     args = parser.parse_args(argv)
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -300,13 +258,17 @@ def main(argv=None):
         'passed': False,
         'reason': 'preflight_incomplete',
         'case_id': args.case,
-        'fusion_input': args.fusion_input,
-        'confirmation_policy': args.confirmation_policy,
     }
+    if os.environ.get('OVN_RECORD_TIMING') == '1':
+        timing_file = output / 'record_dir' / 'timing.jsonl'
+        timing_file.parent.mkdir()
+        os.environ['OVN_TIMING_PATH'] = str(timing_file)
+        report['timing_file'] = str(timing_file.relative_to(output))
     observer = process = None
+    experiment = OwnedExperiment()
     exit_code = 2
     try:
-        case = _load_case(args.manifest, args.case)
+        case = _load_case(args.manifest, args.case, warmup_sim_sec=args.warmup_sim_sec)
         report['case'] = case
         report['scenario'] = {
             'id': case['scenario_id'],
@@ -327,24 +289,7 @@ def main(argv=None):
             probe.bind(('127.0.0.1', address.port))
         os.environ.update(ROS_DOMAIN_ID=str(domain), ROS_LOCALHOST_ONLY='1',
                           GAZEBO_MASTER_URI=uri, ROS_LOG_DIR=str(output / 'ros_logs'),
-                          HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1',
                           GAZEBO_MODEL_DATABASE_URI='')
-        from huggingface_hub import snapshot_download
-        from semantic_mapping.runtime.semantic_profile import open_profile
-
-        checkpoint = snapshot_download(
-            repo_id=case['model_id'], revision=case['model_revision'], local_files_only=True)
-        labels = json.loads((Path(checkpoint) / 'config.json').read_text())['id2label']
-        if case['expected'] != 'start_validation':
-            decision = open_profile(
-                case['ontology_profile'], labels).resolve_query(case['query'])
-            expected_status = ('accepted' if case['expected'] == 'navigation_success'
-                               else case['query_status'])
-            if decision.status.value != expected_status:
-                raise ValueError(
-                    f'Case expects {expected_status}, '
-                    f'actual checkpoint gives {decision.status.value}')
-        case['checkpoint_path'] = checkpoint
         report['isolation'] = {'ros_domain_id': domain, 'gazebo_master_uri': uri,
                                'ros_localhost_only': True}
         from semantic_mapping.gazebo.observation import BenchmarkObserver
@@ -356,30 +301,47 @@ def main(argv=None):
         command = [
             'ros2', 'launch', 'semantic_mapping', 'semantic_sim.launch.py',
             'gui:=false', 'rviz:=false',
-            'segformer_use_full_posterior:='
-            + ('true' if args.fusion_input == 'full_posterior' else 'false'),
-            f'ontology_profile:={case["ontology_profile"]}', f'model_id:={checkpoint}',
+            f'ontology_profile:={case["ontology_profile"]}',
             f'world:={case["world_path"]}', f'seed:={case["seed"]}',
             f'ros_domain_id:={domain}', f'gazebo_master_uri:={uri}',
             f'world_init_x:={start["pose"][0]}', f'world_init_y:={start["pose"][1]}',
             f'world_init_z:={start["spawn_height_m"]}',
             f'world_init_heading:={start["pose"][2]}',
-            f'confirmation_policy:={args.confirmation_policy}',
+            'query_backend:=ovn',
+            f'evidence_mode:={case.get("evidence_mode", "bounded_views")}',
+            f'ovn_explore_enabled:={str(case.get("explore_enabled", True)).lower()}',
         ]
+        os.environ['OVN_APPROACH_RECORD_DIR'] = str(output / 'approach')
+        if 'verify_policy' in case:
+            policy = case['verify_policy']
+            command.append(f'verify_policy:={policy}')
+            if policy != 'none':
+                command.append(f'record_dir:={output / "record_dir"}')
+        if 'verification_partition' in case:
+            command.append(f'verification_partition:={case["verification_partition"]}')
+        if args.nav_params_file:
+            command.append(f'nav_params_file:={args.nav_params_file.resolve()}')
         report['command'] = command
-        if case.get('motion_revisit') or 'confirmation' in case['id']:
-            command.append(f'fusion_trace_dir:={output / "fusion_trace"}')
         exit_code = 1
         with (output / 'simulation.log').open('w') as log:
-            process = subprocess.Popen(
+            process = experiment.start(
                 command, stdout=log, stderr=subprocess.STDOUT, env=os.environ.copy(),
                 start_new_session=True)
+            if observer.timing:
+                experiment.start([sys.executable, '-m', 'semantic_mapping.gazebo.timing_resources',
+                                  str(process.pid)], stderr=log)
             observer.observe(process)
+            if observer.timing:
+                now = time.monotonic()
+                stable = observer.recording
+                observer.timing.emit('terminal', sim_ns=round(stable.get('sim_time', 0.) * 1e9),
+                                     reason=stable['termination'],
+                                     clock_age_wall_sec=(now - observer.clock_wall
+                                                         if observer.clock_wall is not None else None),
+                                     last_ovn_observation_sec=observer.last.get(
+                                         'ovn_observations', (None,))[0])
             report['recording'] = observer.recording
             report.update(evaluate_case(case, observer.recording))
-            if observer.recording.get('confirmation_events'):
-                from semantic_mapping.offline.confirmation_evaluation import evaluate_confirmation
-                report['confirmation_evaluation'] = evaluate_confirmation(case, observer.recording)
             if report.get('metrics', {}).get('nearest_gt_id'):
                 from semantic_mapping.offline.static_geometry import load_target_references
                 reference = load_target_references(case)[report['metrics']['nearest_gt_id']]
@@ -399,7 +361,7 @@ def main(argv=None):
         if observer is not None:
             report['recording'] = observer.recording
     finally:
-        remaining = _stop_owned_process(process)
+        remaining = experiment.stop()
         report['remaining_owned_pids'] = remaining
         if remaining:
             report.update(passed=False, reason='owned_process_cleanup_incomplete')

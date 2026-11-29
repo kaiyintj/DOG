@@ -16,7 +16,7 @@ from rclpy.clock import Clock, ClockType
 from rclpy.action import ActionClient
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from std_msgs.msg import String
+from std_msgs.msg import String, UInt64
 
 
 @dataclass
@@ -62,6 +62,7 @@ class _ActiveGoal:
     cancel_attempt: object = None
     next_cancel_attempt_ns: int = 0
     timeout_triggered: bool = False
+    refresh_requested: bool = False
 
 
 class NavGoalBridgeNode(Node):
@@ -117,6 +118,8 @@ class NavGoalBridgeNode(Node):
             self.goal_pose_cb,
             10,
         )
+        self.create_subscription(UInt64, '/nav_goal_bridge/cancel_for_refresh',
+                                 self.cancel_for_refresh, 10)
         self.retry_timer = self.create_timer(
             retry_period_sec, self.try_dispatch_pending_goal,
             clock=Clock(clock_type=ClockType.STEADY_TIME))
@@ -478,10 +481,17 @@ class NavGoalBridgeNode(Node):
                 active.cancel_attempt = None
                 active.next_cancel_attempt_ns = now_ns
 
-        needs_cancel = pending_preemption or active.timeout_triggered
+        needs_cancel = pending_preemption or active.timeout_triggered or active.refresh_requested
         if needs_cancel and active.cancel_attempt is None:
-            reason = 'superseded' if pending_preemption else 'timeout'
+            reason = ('superseded' if pending_preemption else
+                      'timeout' if active.timeout_triggered else 'approach_refresh')
             self._request_active_cancel(reason, now_ns)
+
+    def cancel_for_refresh(self, message):
+        active = self.active_goal
+        if active is not None and active.sequence == message.data:
+            active.refresh_requested = True
+            self.try_dispatch_pending_goal()
 
     def _request_active_cancel(self, reason, now_ns=None):
         active = self.active_goal
@@ -613,14 +623,13 @@ class NavGoalBridgeNode(Node):
         if is_current:
             effective_goal_id = active.goal_id
 
-        log = (
-            self.get_logger().info
-            if status == GoalStatus.STATUS_SUCCEEDED
-            else self.get_logger().warn
-        )
-        log(
+        message = (
             f'Nav2 目标 #{sequence} 结束: {status_name}, '
             f'goal_id={effective_goal_id or "unknown"}。')
+        if status == GoalStatus.STATUS_SUCCEEDED:
+            self.get_logger().info(message)
+        else:
+            self.get_logger().warn(message)
         self._emit_status(
             sequence,
             status_name,

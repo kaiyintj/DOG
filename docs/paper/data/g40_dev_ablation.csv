@@ -1,0 +1,148 @@
+dataset,query,label,method,n,accepted,early_inhibited,history_invoked,attempts,observed_sim_sec,sim_sec_known,archived_attempt_delta,archived_sim_sec_delta
+G3.4B,chair,target,Naive-Frame-Accum,60,26,0,0,87,0,0,0,0
+G3.4B,chair,target,Static-Single,60,33,0,0,60,0,0,27,0
+G3.4B,chair,target,Static-P0,60,33,0,0,87,0,0,0,0
+G3.4B,chair,target,Dir1-SPRT,60,33,8,0,79,0,0,8,0
+G3.4B,chair,target,Dir3-Max,60,33,8,0,71,0,0,16,0
+G3.4B,chair,target,Dir3-Mean,60,33,8,0,71,0,0,16,0
+G3.4B,chair,target,Dir1+3 Full,60,33,8,0,71,0,0,16,0
+G3.4B,chair,other,Naive-Frame-Accum,13,1,0,0,24,0,0,0,0
+G3.4B,chair,other,Static-Single,13,2,0,0,13,0,0,11,0
+G3.4B,chair,other,Static-P0,13,2,0,0,24,0,0,0,0
+G3.4B,chair,other,Dir1-SPRT,13,2,1,0,23,0,0,1,0
+G3.4B,chair,other,Dir3-Max,13,2,1,0,21,0,0,3,0
+G3.4B,chair,other,Dir3-Mean,13,2,1,0,21,0,0,3,0
+G3.4B,chair,other,Dir1+3 Full,13,2,1,0,21,0,0,3,0
+G3.4B,table,target,Naive-Frame-Accum,28,18,0,0,36,0,0,0,0
+G3.4B,table,target,Static-Single,28,20,0,0,28,0,0,8,0
+G3.4B,table,target,Static-P0,28,20,0,0,36,0,0,0,0
+G3.4B,table,target,Dir1-SPRT,28,20,3,0,33,0,0,3,0
+G3.4B,table,target,Dir3-Max,28,20,3,0,30,0,0,6,0
+G3.4B,table,target,Dir3-Mean,28,20,3,0,30,0,0,6,0
+G3.4B,table,target,Dir1+3 Full,28,20,3,0,30,0,0,6,0
+G3.4B,table,confuser,Naive-Frame-Accum,7,0,0,0,14,0,0,0,0
+G3.4B,table,confuser,Static-Single,7,0,0,0,7,0,0,7,0
+G3.4B,table,confuser,Static-P0,7,0,0,0,14,0,0,0,0
+G3.4B,table,confuser,Dir1-SPRT,7,0,6,0,8,0,0,6,0
+G3.4B,table,confuser,Dir3-Max,7,0,6,0,8,0,0,6,0
+G3.4B,table,confuser,Dir3-Mean,7,0,6,0,8,0,0,6,0
+G3.4B,table,confuser,Dir1+3 Full,7,0,6,0,8,0,0,6,0
+G3.4B,table,other,Naive-Frame-Accum,9,7,0,0,10,0,0,0,0
+G3.4B,table,other,Static-Single,9,8,0,0,9,0,0,1,0
+G3.4B,table,other,Static-P0,9,8,0,0,10,0,0,0,0
+G3.4B,table,other,Dir1-SPRT,9,8,0,0,10,0,0,0,0
+G3.4B,table,other,Dir3-Max,9,8,0,0,9,0,0,1,0
+G3.4B,table,other,Dir3-Mean,9,8,0,0,9,0,0,1,0
+G3.4B,table,other,Dir1+3 Full,9,8,0,0,9,0,0,1,0
+G3.4B,chair,confuser,Naive-Frame-Accum,4,0,0,0,8,0,0,0,0
+G3.4B,chair,confuser,Static-Single,4,0,0,0,4,0,0,4,0
+G3.4B,chair,confuser,Static-P0,4,0,0,0,8,0,0,0,0
+G3.4B,chair,confuser,Dir1-SPRT,4,0,0,0,8,0,0,0,0
+G3.4B,chair,confuser,Dir3-Max,4,0,0,0,7,0,0,1,0
+G3.4B,chair,confuser,Dir3-Mean,4,0,0,0,7,0,0,1,0
+G3.4B,chair,confuser,Dir1+3 Full,4,0,0,0,7,0,0,1,0
+G3.9C,chair,target,Naive-Frame-Accum,308,229,0,0,308,0,0,0,0
+G3.9C,chair,target,Static-Single,308,242,0,0,308,0,0,0,0
+G3.9C,chair,target,Static-P0,308,242,0,0,308,0,0,0,0
+G3.9C,chair,target,Dir1-SPRT,308,242,23,0,308,0,0,0,0
+G3.9C,chair,target,Dir3-Max,308,242,23,0,308,0,0,0,0
+G3.9C,chair,target,Dir3-Mean,308,242,23,0,308,0,0,0,0
+G3.9C,chair,target,Dir1+3 Full,308,242,23,0,308,0,0,0,0
+G3.9C,table,target,Naive-Frame-Accum,177,22,0,0,177,0,0,0,0
+G3.9C,table,target,Static-Single,177,26,0,0,177,0,0,0,0
+G3.9C,table,target,Static-P0,177,26,0,0,177,0,0,0,0
+G3.9C,table,target,Dir1-SPRT,177,26,42,0,177,0,0,0,0
+G3.9C,table,target,Dir3-Max,177,26,42,0,177,0,0,0,0
+G3.9C,table,target,Dir3-Mean,177,26,42,0,177,0,0,0,0
+G3.9C,table,target,Dir1+3 Full,177,26,42,0,177,0,0,0,0
+G3.9C,chair,confuser,Naive-Frame-Accum,46,3,0,0,46,0,0,0,0
+G3.9C,chair,confuser,Static-Single,46,3,0,0,46,0,0,0,0
+G3.9C,chair,confuser,Static-P0,46,3,0,0,46,0,0,0,0
+G3.9C,chair,confuser,Dir1-SPRT,46,3,7,0,46,0,0,0,0
+G3.9C,chair,confuser,Dir3-Max,46,3,7,0,46,0,0,0,0
+G3.9C,chair,confuser,Dir3-Mean,46,3,7,0,46,0,0,0,0
+G3.9C,chair,confuser,Dir1+3 Full,46,3,7,0,46,0,0,0,0
+G3.9C,table,confuser,Naive-Frame-Accum,88,0,0,0,88,0,0,0,0
+G3.9C,table,confuser,Static-Single,88,0,0,0,88,0,0,0,0
+G3.9C,table,confuser,Static-P0,88,0,0,0,88,0,0,0,0
+G3.9C,table,confuser,Dir1-SPRT,88,0,0,0,88,0,0,0,0
+G3.9C,table,confuser,Dir3-Max,88,0,0,0,88,0,0,0,0
+G3.9C,table,confuser,Dir3-Mean,88,0,0,0,88,0,0,0,0
+G3.9C,table,confuser,Dir1+3 Full,88,0,0,0,88,0,0,0,0
+G3.6,chair,target,Naive-Frame-Accum,25,12,0,0,44,146.555,44,0,0.0
+G3.6,chair,target,Static-Single,25,16,0,0,25,98.08999999999997,25,19,48.465
+G3.6,chair,target,Static-P0,25,17,0,0,44,146.555,44,0,0.0
+G3.6,chair,target,Dir1-SPRT,25,17,4,0,37,130.64999999999998,37,7,15.905000000000001
+G3.6,chair,target,Dir3-Max,25,16,4,0,33,120.24999999999994,33,11,26.305000000000035
+G3.6,chair,target,Dir3-Mean,25,16,4,0,33,120.24999999999994,33,11,26.305000000000035
+G3.6,chair,target,Dir1+3 Full,25,17,4,5,33,120.24999999999994,33,11,26.305000000000035
+G3.6,chair,other,Naive-Frame-Accum,8,1,0,0,14,33.21000000000002,14,0,0.0
+G3.6,chair,other,Static-Single,8,3,0,0,8,17.06000000000003,8,6,16.14999999999999
+G3.6,chair,other,Static-P0,8,3,0,0,14,33.21000000000002,14,0,0.0
+G3.6,chair,other,Dir1-SPRT,8,3,0,0,14,33.21000000000002,14,0,0.0
+G3.6,chair,other,Dir3-Max,8,3,0,0,12,26.40500000000003,12,2,6.804999999999993
+G3.6,chair,other,Dir3-Mean,8,3,0,0,12,26.40500000000003,12,2,6.804999999999993
+G3.6,chair,other,Dir1+3 Full,8,3,0,5,12,26.40500000000003,12,2,6.804999999999993
+G3.6,table,target,Naive-Frame-Accum,11,7,0,0,21,55.36500000000006,21,0,0.0
+G3.6,table,target,Static-Single,11,6,0,0,11,41.605,11,10,13.760000000000062
+G3.6,table,target,Static-P0,11,8,0,0,21,55.36500000000006,21,0,0.0
+G3.6,table,target,Dir1-SPRT,11,8,0,0,21,55.36500000000006,21,0,0.0
+G3.6,table,target,Dir3-Max,11,8,0,0,14,48.480000000000025,14,7,6.8850000000000335
+G3.6,table,target,Dir3-Mean,11,8,0,0,14,48.480000000000025,14,7,6.8850000000000335
+G3.6,table,target,Dir1+3 Full,11,8,0,3,14,48.480000000000025,14,7,6.8850000000000335
+G3.6,table,other,Naive-Frame-Accum,9,8,0,0,12,38.35999999999998,12,0,0.0
+G3.6,table,other,Static-Single,9,8,0,0,9,29.479999999999997,9,3,8.879999999999981
+G3.6,table,other,Static-P0,9,8,0,0,12,38.35999999999998,12,0,0.0
+G3.6,table,other,Dir1-SPRT,9,8,0,0,12,38.35999999999998,12,0,0.0
+G3.6,table,other,Dir3-Max,9,8,0,0,9,29.479999999999997,9,3,8.879999999999981
+G3.6,table,other,Dir3-Mean,9,8,0,0,9,29.479999999999997,9,3,8.879999999999981
+G3.6,table,other,Dir1+3 Full,9,8,0,0,9,29.479999999999997,9,3,8.879999999999981
+G3.6,chair,confuser,Naive-Frame-Accum,2,0,0,0,5,12.64500000000001,5,0,0.0
+G3.6,chair,confuser,Static-Single,2,0,0,0,2,5.705000000000041,2,3,6.939999999999969
+G3.6,chair,confuser,Static-P0,2,0,0,0,5,12.64500000000001,5,0,0.0
+G3.6,chair,confuser,Dir1-SPRT,2,0,0,0,5,12.64500000000001,5,0,0.0
+G3.6,chair,confuser,Dir3-Max,2,0,0,0,5,12.64500000000001,5,0,0.0
+G3.6,chair,confuser,Dir3-Mean,2,0,0,0,5,12.64500000000001,5,0,0.0
+G3.6,chair,confuser,Dir1+3 Full,2,0,0,2,5,12.64500000000001,5,0,0.0
+G3.6,table,confuser,Naive-Frame-Accum,7,0,0,0,19,31.70000000000004,19,0,0.0
+G3.6,table,confuser,Static-Single,7,0,0,0,7,20.395000000000046,7,12,11.304999999999993
+G3.6,table,confuser,Static-P0,7,0,0,0,19,31.70000000000004,19,0,0.0
+G3.6,table,confuser,Dir1-SPRT,7,0,5,0,10,21.49500000000004,10,9,10.204999999999998
+G3.6,table,confuser,Dir3-Max,7,0,5,0,9,21.395000000000046,9,10,10.304999999999993
+G3.6,table,confuser,Dir3-Mean,7,0,5,0,9,21.395000000000046,9,10,10.304999999999993
+G3.6,table,confuser,Dir1+3 Full,7,0,5,2,9,21.395000000000046,9,10,10.304999999999993
+G3.8,chair,target,Naive-Frame-Accum,13,8,0,0,15,53.63000000000003,15,0,0.0
+G3.8,chair,target,Static-Single,13,12,0,0,13,50.17000000000004,13,2,3.4599999999999937
+G3.8,chair,target,Static-P0,13,12,0,0,15,53.63000000000003,15,0,0.0
+G3.8,chair,target,Dir1-SPRT,13,12,0,0,15,53.63000000000003,15,0,0.0
+G3.8,chair,target,Dir3-Max,13,12,0,0,14,53.57000000000003,14,1,0.060000000000002274
+G3.8,chair,target,Dir3-Mean,13,12,0,0,14,53.57000000000003,14,1,0.060000000000002274
+G3.8,chair,target,Dir1+3 Full,13,12,0,1,14,53.57000000000003,14,1,0.060000000000002274
+G3.8,table,confuser,Naive-Frame-Accum,8,0,0,0,23,68.65500000000003,23,0,0.0
+G3.8,table,confuser,Static-Single,8,1,0,0,8,29.085000000000008,8,15,39.570000000000014
+G3.8,table,confuser,Static-P0,8,1,0,0,23,68.65500000000003,23,0,0.0
+G3.8,table,confuser,Dir1-SPRT,8,1,7,0,8,29.085000000000008,8,15,39.570000000000014
+G3.8,table,confuser,Dir3-Max,8,1,7,0,8,29.085000000000008,8,15,39.570000000000014
+G3.8,table,confuser,Dir3-Mean,8,1,7,0,8,29.085000000000008,8,15,39.570000000000014
+G3.8,table,confuser,Dir1+3 Full,8,1,7,0,8,29.085000000000008,8,15,39.570000000000014
+G3.8,table,target,Naive-Frame-Accum,14,2,0,0,43,146.43499999999992,43,0,0.0
+G3.8,table,target,Static-Single,14,2,0,0,14,49.29999999999994,14,29,97.13499999999998
+G3.8,table,target,Static-P0,14,3,0,0,43,146.43499999999992,43,0,0.0
+G3.8,table,target,Dir1-SPRT,14,3,7,0,28,98.84499999999987,28,15,47.590000000000046
+G3.8,table,target,Dir3-Max,14,3,6,0,22,83.14499999999992,22,21,63.28999999999999
+G3.8,table,target,Dir3-Mean,14,3,6,0,22,83.14499999999992,22,21,63.28999999999999
+G3.8,table,target,Dir1+3 Full,14,3,6,3,22,83.14499999999992,22,21,63.28999999999999
+G3.8,table,other,Naive-Frame-Accum,5,2,0,0,11,37.500000000000036,11,0,0.0
+G3.8,table,other,Static-Single,5,2,0,0,5,17.725000000000016,5,6,19.77500000000002
+G3.8,table,other,Static-P0,5,2,0,0,11,37.500000000000036,11,0,0.0
+G3.8,table,other,Dir1-SPRT,5,2,0,0,11,37.500000000000036,11,0,0.0
+G3.8,table,other,Dir3-Max,5,2,0,0,8,27.10000000000003,8,3,10.400000000000006
+G3.8,table,other,Dir3-Mean,5,2,0,0,8,27.10000000000003,8,3,10.400000000000006
+G3.8,table,other,Dir1+3 Full,5,2,0,2,8,27.10000000000003,8,3,10.400000000000006
+G3.8,chair,other,Naive-Frame-Accum,4,1,0,0,12,26.09999999999998,12,0,0.0
+G3.8,chair,other,Static-Single,4,0,0,0,4,12.325000000000003,4,8,13.774999999999977
+G3.8,chair,other,Static-P0,4,1,0,0,12,26.09999999999998,12,0,0.0
+G3.8,chair,other,Dir1-SPRT,4,1,0,0,12,26.09999999999998,12,0,0.0
+G3.8,chair,other,Dir3-Max,4,0,0,0,6,15.514999999999972,6,6,10.585000000000008
+G3.8,chair,other,Dir3-Mean,4,0,0,0,6,15.514999999999972,6,6,10.585000000000008
+G3.8,chair,other,Dir1+3 Full,4,0,0,2,6,15.514999999999972,6,6,10.585000000000008

@@ -5,29 +5,10 @@
 1. Read [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) for capability, experiment planning
    or migration questions. For scoped edits, read relevant code and task documentation.
    Use Git directly for current branch, HEAD and dirty state; historical claims are not realtime evidence.
-2. For Lite3 collection, calibration, mapping, SDK or navigation work, also read
-   [docs/LITE3_REAL_HANDOFF.md](docs/LITE3_REAL_HANDOFF.md) and the relevant section of
-   [docs/RUNBOOK.md](docs/RUNBOOK.md). The user's current request determines the active workstream.
-3. For CARLA work, use the current
-   [image benchmark](docs/CARLA_IMAGE_BENCHMARK.md),
-   [reliability benchmark](docs/CARLA_RELIABILITY_BENCHMARK.md) and
-   [Motion V2 results](docs/results/carla_motion_v2_20260813/README.md).
-   Historical plans, ARIS traces and autonomous-run diagnostics are archive evidence,
-   not current instructions. On the migrated B-disk snapshot, `AUTO_DEPLOY=false`.
-
-## Stable safety invariants
-
-- For Lite3 real-robot work, keep `projection_calibration_verified=false`, `goal_bridge_enabled=false` and
-  `MOTION_READY=NO` until the real LiDAR-camera calibration, TF authority, SDK safety
-  bridge and controlled-motion gates in the handoff are accepted. Gazebo uses its own
-  simulation profile and may enable navigation; this does not authorize hardware motion.
-- Keep the Lite3 command path fail-closed: `/cmd_vel_lite3_safe` has no chassis
-  executor until an accepted vendor-SDK bridge provides limits, mode/state checks,
-  watchdog zeroing, network-loss stopping and an independent emergency stop.
-- Motion V2 remains CARLA diagnostic evidence and must not enter the real-robot runtime
-  or formal real-robot weights without new evidence and user approval.
-- Semantic LiDAR is offline CARLA ground truth only; it must not enter model or runtime
-  prediction inputs.
+2. For Go2 simulation or OVN verification, use [RUNBOOK.md](docs/RUNBOOK.md)
+   and [the indoor benchmark guide](docs/INDOOR_GAZEBO_BENCHMARK.md).
+3. Treat dated run instructions under `docs/research/` and `docs/results/`
+   as evidence for their recorded revision.
 
 ## Working-tree protection
 
@@ -38,26 +19,6 @@
   cleanup, reset or overwrite operations.
 - Scope staging to the reviewed paths. A local commit, a history rewrite and a remote
   push are separate actions and each requires user authorization.
-
-## B-disk Lite3 evidence
-
-- Algorithm/evidence baseline: `d27c1032f97d8e744c3ee2f2ef196c00ea6bac7e`.
-- Immutable source Bag:
-  `/home/yk/ws/lite3_bags/lite3_concurrent_20260818_203250_HsW1R7`.
-- Current full B-disk rebuild evidence (clean `b86008d`):
-  `/home/yk/ws/lite3_offline_runs/lite3_clip_smoke_20260823T030733Z_wR2TtN`.
-- The older compact smoke archive was deleted in the user-authorized 2026-10-11
-  cleanup. Historical manifest/source paths in retained evidence are provenance
-  and must not be rewritten.
-- The current rebuild evidence retains its full `merged/` and `output_bag/` payloads and
-  records `ALGORITHM_STATIC_PASS_NON_GEOMETRIC`; it still records
-  `motion_ready=false` and unverified extrinsics.
-- For retained offline evidence, follow
-  [RUNBOOK section 8.9](docs/RUNBOOK.md#89-离线复现与迁移备份清单).
-  The compact-archive validator does not validate the full rebuild evidence.
-- Before claiming that B-disk ROS execution works, require
-  `scripts/check_b_disk_runtime.py --backend <clip|segformer>` to report
-  `OVERALL=B_DISK_RUNTIME_READY`; archive integrity and runtime readiness are separate.
 
 ## Completion criteria
 

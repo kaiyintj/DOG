@@ -245,7 +245,7 @@ global_costmap:
       width: 50
       height: 50
       track_unknown_space: true
-      plugins: ["obstacle_layer", "semantic_layer", "inflation_layer"]
+      plugins: ["obstacle_layer", "inflation_layer"]
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
@@ -261,14 +261,6 @@ global_costmap:
           raytrace_min_range: 0.0
           obstacle_max_range: 4.0
           obstacle_min_range: 0.0
-      semantic_layer:
-        plugin: "nav2_costmap_2d::StaticLayer"
-        map_topic: "/semantic_cost_map"
-        subscribe_to_updates: false
-        map_subscribe_transient_local: true
-        transform_tolerance: 0.5
-        lethal_cost_threshold: 100
-        track_unknown_space: true
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 2.0

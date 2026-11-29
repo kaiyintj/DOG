@@ -42,7 +42,7 @@ MIN_RANGE, MAX_RANGE = 0.1, 5.0
 
 
 def camera_transform(config):
-    params = yaml.safe_load(Path(config).read_text())['ga_bsvm_node']['ros__parameters']
+    params = yaml.safe_load(Path(config).read_text())
     transform = np.eye(4)
     transform[:3, :3] = Rotation.from_quat(params['lidar_to_camera_quaternion']).as_matrix()
     transform[:3, 3] = params['lidar_to_camera_translation']
@@ -290,7 +290,7 @@ def run(args):
                 process.wait(timeout=5)
         node.destroy_node()
         rclpy.shutdown()
-    transform = camera_transform(args.mapper_config)
+    transform = camera_transform(args.ovn_config)
     result = {'scope': 'stationary known planes with actual Livox and RGB camera plugins; '
               'not SLAM, moving scans, segmentation or navigation acceptance',
               'plugin': str(args.plugin_directory.resolve() / 'libros2_livox.so'),
@@ -353,8 +353,8 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--plugin-directory', type=Path, default=Path(
         '/home/yk/ws/install/ros2_livox_simulation/lib'))
-    parser.add_argument('--mapper-config', type=Path, default=Path(__file__).resolve().parents[1]
-                        / 'config/semantic_mapping_sim_indoor.yaml')
+    parser.add_argument('--ovn-config', type=Path, default=Path(__file__).resolve().parents[1]
+                        / 'config/ovn_sim.yaml')
     parser.add_argument('--domain', type=int, default=217)
     parser.add_argument('--port', type=int, default=11358)
     parser.add_argument('--timeout', type=float, default=60.)

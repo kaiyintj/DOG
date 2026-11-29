@@ -1,4 +1,4 @@
-"""Compose one explicit ontology profile on the existing Go2 simulation chain."""
+"""Start Go2, FAST-LIO, OVN and optional Nav2 in Gazebo."""
 
 import os
 from pathlib import Path
@@ -20,50 +20,35 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-from semantic_mapping.runtime.semantic_profile import open_profile
+from semantic_mapping.runtime.ovn.verification import (
+    DEFAULT_VERIFICATION_PARTITION, PARTITION_VARIANTS, VERIFY_POLICIES,
+)
 
 
 def _compose_simulation(context):
-    profile = open_profile(LaunchConfiguration('ontology_profile').perform(context))
     semantic_share = Path(get_package_share_directory('semantic_mapping'))
     go2_share = Path(get_package_share_directory('go2_config'))
     fast_lio_share = Path(get_package_share_directory('fast_lio'))
-    indoor = profile.id == 'indoor7'
-    preset = semantic_share / 'config' / (
-        'semantic_mapping_sim_indoor.yaml' if indoor
-        else 'semantic_mapping_sim_livox.yaml')
     house = go2_share / 'worlds/aws_robomaker/small_house'
-    world_aliases = {
-        'aws_small_house': house / 'worlds/small_house.world',
-        'school_parking_lot': go2_share / 'worlds/school_parking_lot.world',
-    }
     choice = LaunchConfiguration('world').perform(context)
-    if not choice:
-        choice = 'aws_small_house' if indoor else 'school_parking_lot'
-    expected_profile = {
-        'aws_small_house': 'indoor7',
-        'school_parking_lot': 'outdoor13',
-    }.get(choice)
-    if expected_profile and expected_profile != profile.id:
-        raise ValueError(
-            f'World {choice} requires ontology_profile={expected_profile}, '
-            f'not {profile.id}')
-    world = world_aliases.get(choice, Path(choice).expanduser())
+    model_paths = []
+    if choice in ('', 'aws_small_house'):
+        world = house / 'worlds/small_house.world'
+    elif choice == 'aws_hospital':
+        hospital = Path(get_package_share_directory('aws_robomaker_hospital_world'))
+        world = hospital / 'worlds/hospital.world'
+        model_paths.extend([str(hospital / 'models'), str(hospital / 'fuel_models')])
+    else:
+        world = Path(choice).expanduser()
+        for subdir in ('models', 'fuel_models'):
+            candidate = world.parent.parent / subdir
+            if candidate.is_dir():
+                model_paths.append(str(candidate))
     if not world.is_file():
         raise FileNotFoundError(f'Gazebo world not installed: {world}')
-    if not preset.is_file():
-        raise FileNotFoundError(f'Simulation preset not installed: {preset}')
-    model_paths = [str(house / 'models'), context.environment.get('GAZEBO_MODEL_PATH', '')]
-    model_override = LaunchConfiguration('model_id').perform(context)
-    frontend_overrides = {'ontology_profile': profile.id, 'use_sim_time': True}
-    if model_override:
-        frontend_overrides['model_id'] = model_override
+    model_paths.extend([str(house / 'models'), context.environment.get('GAZEBO_MODEL_PATH', '')])
     starts = {}
-    confirmation_override = LaunchConfiguration('confirmation_policy').perform(context)
-    mapper_overrides = {} if not confirmation_override else {
-        'confirmation_policy': confirmation_override}
-    for axis, default in (('x', '3.5' if indoor else '0.0'),
-                          ('y', '1.0' if indoor else '0.0'),
+    for axis, default in (('x', '3.5'), ('y', '1.0'),
                           ('z', '0.35'), ('heading', '0.0')):
         starts['world_init_' + axis] = (
             LaunchConfiguration('world_init_' + axis).perform(context) or default)
@@ -102,6 +87,10 @@ def _compose_simulation(context):
             return [localization]
         return [EmitEvent(event=Shutdown(reason='Simulation sensors did not settle for FAST-LIO'))]
 
+    nav_arguments = {'odom_topic': '/Odometry'}
+    if nav_params_file := LaunchConfiguration('nav_params_file').perform(context):
+        nav_arguments['params_file'] = nav_params_file
+
     return [
         SetEnvironmentVariable('ROS_LOCALHOST_ONLY', '1'),
         SetEnvironmentVariable('ROS_DOMAIN_ID', LaunchConfiguration('ros_domain_id')),
@@ -118,57 +107,45 @@ def _compose_simulation(context):
         RegisterEventHandler(OnProcessExit(
             target_action=sensor_gate, on_exit=start_localization)),
         sensor_gate,
-        Node(
-            package='semantic_mapping', executable='segformer_node',
-            name='segformer_node', output='screen',
-            parameters=[str(preset), frontend_overrides]),
-        Node(
-            package='semantic_mapping', executable='ga_bsvm_node',
-            name='ga_bsvm_node', output='screen',
-            parameters=[str(preset), {
-                'ontology_profile': profile.id, 'use_sim_time': True,
-                'semantic_backend': 'segformer',
-                **mapper_overrides,
-                'fusion_trace_dir': LaunchConfiguration('fusion_trace_dir').perform(context),
-                'segformer_use_full_posterior': (
-                    LaunchConfiguration('segformer_use_full_posterior').perform(context)
-                    == 'true'),
-            }]),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(str(semantic_share / 'launch/nav_sim.launch.py')),
             condition=IfCondition(LaunchConfiguration('navigation_enabled')),
+            launch_arguments=nav_arguments.items()),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(str(semantic_share / 'launch/ovn_sim.launch.py')),
             launch_arguments={
-                'use_sim_time': 'true', 'odom_topic': '/Odometry',
-                'active_perception_params_file': str(preset),
-                'goal_bridge_enabled': 'true',
-            }.items()),
+                name: LaunchConfiguration(name) for name in (
+                    'ovn_config', 'verify_policy', 'verification_partition',
+                    'record_dir', 'evidence_mode', 'ovn_explore_enabled',
+                )
+            }.items(),
+        ),
     ]
 
 
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument(
-            'ontology_profile', default_value='outdoor13',
-            choices=['outdoor13', 'indoor7'],
-            description='Fixed profile for this complete run; restart to change.'),
+            'ontology_profile', default_value='indoor7', choices=['indoor7'],
+            description='Go2 indoor profile.'),
+        DeclareLaunchArgument('query_backend', default_value='ovn', choices=['ovn']),
+        DeclareLaunchArgument('verify_policy', default_value='none', choices=VERIFY_POLICIES),
+        DeclareLaunchArgument('verification_partition', default_value=DEFAULT_VERIFICATION_PARTITION,
+                              choices=PARTITION_VARIANTS),
         DeclareLaunchArgument(
             'world', default_value='',
-            description='aws_small_house, school_parking_lot, or an existing world path.'),
-        DeclareLaunchArgument(
-            'model_id', default_value='',
-            description='Optional checkpoint override; otherwise use the profile preset.'),
+            description='aws_small_house, aws_hospital or the path to an existing indoor world.'),
         DeclareLaunchArgument('gui', default_value='true'),
         DeclareLaunchArgument(
-            'confirmation_policy', default_value='',
-            choices=['', 'none', 'always', 'age', 'age_quality'],
-            description='Optional frozen confirmation policy for the four-arm experiment.'),
-        DeclareLaunchArgument(
-            'fusion_trace_dir', default_value='',
-            description='Optional new directory for actual fusion inputs used in paired replay.'),
-        DeclareLaunchArgument(
-            'segformer_use_full_posterior', default_value='true',
-            choices=['true', 'false'],
-            description='False selects legacy mask/confidence fusion for comparison.'),
+            'ovn_config',
+            default_value=str(Path(get_package_share_directory('semantic_mapping'))
+                              / 'config/ovn_sim.yaml'),
+            description='OVN camera and LiDAR calibration and topics.'),
+        DeclareLaunchArgument('record_dir', default_value=''),
+        DeclareLaunchArgument('evidence_mode', default_value='bounded_views',
+                              choices=['bounded_views', 'frames']),
+        DeclareLaunchArgument('ovn_explore_enabled', default_value='true',
+                              choices=['true', 'false']),
         DeclareLaunchArgument(
             'rviz', default_value='true',
             description='Start FAST-LIO RViz for the live map and odometry.'),
@@ -190,10 +167,12 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'gazebo_master_uri', default_value='http://127.0.0.1:11357'),
         DeclareLaunchArgument(
+            'nav_params_file', default_value='',
+            description='Optional Nav2 parameters file; empty keeps nav2_sim_geometry_params.yaml.'),
+        DeclareLaunchArgument(
             'navigation_enabled', default_value='true',
             description=(
-                'Start Nav2, active perception and goal bridge. Set false '
-                'for keyboard-only mapping/observation.'),
+                'Start Nav2 and the goal bridge. Set false for observation.'),
         ),
         DeclareLaunchArgument('world_init_x', default_value=''),
         DeclareLaunchArgument('world_init_y', default_value=''),

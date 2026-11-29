@@ -50,7 +50,7 @@ def test_runner_can_validate_a_candidate_start_without_querying(tmp_path, monkey
 
     root = Path(__file__).resolve().parents[1]
     manifest = yaml.safe_load((root / 'config/benchmark/small_house_manifest.yaml').read_text())
-    manifest.update(warmup_sim_sec=1.0, startup_timeout_wall_sec=15.0)
+    manifest.update(query_backend='ovn', warmup_sim_sec=1.0, startup_timeout_wall_sec=15.0)
     manifest['cases'].append({
         'id': 'validate_candidate',
         'start': manifest['robot_starts'][0]['id'],
@@ -58,10 +58,6 @@ def test_runner_can_validate_a_candidate_start_without_querying(tmp_path, monkey
     })
     manifest_path = tmp_path / 'manifest.yaml'
     manifest_path.write_text(yaml.safe_dump(manifest))
-    checkpoint = tmp_path / 'checkpoint'
-    checkpoint.mkdir()
-    (checkpoint / 'config.json').write_text(json.dumps({'id2label': {'0': 'floor'}}))
-    monkeypatch.setenv('BENCHMARK_TEST_CHECKPOINT', str(checkpoint))
     monkeypatch.setenv('ROS_DOMAIN_ID', '230')
     monkeypatch.setenv('ROS_LOCALHOST_ONLY', '1')
     monkeypatch.setenv('GAZEBO_MASTER_URI', 'http://127.0.0.1:11359')
@@ -88,6 +84,7 @@ def test_runner_rejects_absent_control_when_asset_is_in_world(tmp_path):
 
     root = Path(__file__).resolve().parents[1]
     manifest = yaml.safe_load((root / 'config/benchmark/small_house_manifest.yaml').read_text())
+    manifest['query_backend'] = 'ovn'
     control = next(case for case in manifest['cases'] if case['id'] == 'bed_absent_control')
     control['world_file'] = manifest['world_file']
     manifest_path = tmp_path / 'manifest.yaml'
@@ -113,14 +110,12 @@ def test_runner_executes_negative_case_and_stops_only_owned_simulator(
 
     root = Path(__file__).resolve().parents[1]
     manifest = yaml.safe_load((root / 'config/benchmark/small_house_manifest.yaml').read_text())
-    manifest.update(warmup_sim_sec=1.0, negative_observation_wall_sec=.3,
+    manifest.update(query_backend='ovn', warmup_sim_sec=1.0, negative_observation_wall_sec=.3,
                     startup_timeout_wall_sec=15.0)
+    control = next(case for case in manifest['cases'] if case['id'] == 'floor_nonqueryable')
+    control['query_status'] = 'unsupported'
     manifest_path = tmp_path / 'manifest.yaml'
     manifest_path.write_text(yaml.safe_dump(manifest))
-    checkpoint = tmp_path / 'checkpoint'
-    checkpoint.mkdir()
-    (checkpoint / 'config.json').write_text(json.dumps({'id2label': {'0': 'floor'}}))
-    monkeypatch.setenv('BENCHMARK_TEST_CHECKPOINT', str(checkpoint))
     monkeypatch.setenv('ROS_DOMAIN_ID', '230')
     monkeypatch.setenv('ROS_LOCALHOST_ONLY', '1')
     monkeypatch.setenv('GAZEBO_MASTER_URI', 'http://127.0.0.1:11359')
@@ -131,16 +126,14 @@ def test_runner_executes_negative_case_and_stops_only_owned_simulator(
     process = subprocess.run([
         sys.executable, str(root / 'test/fixtures/indoor_benchmark_driver.py'),
         '--manifest', str(manifest_path), '--case', 'floor_nonqueryable', '--output', str(output),
-        '--fusion-input', 'hard_mask_confidence',
     ], capture_output=True, text=True, timeout=40)
     assert process.returncode == (1 if parent_exits else 0), process.stdout + process.stderr
     assert 'runner fixture: cleanup verified' in process.stdout, process.stdout + process.stderr
     report = json.loads((output / 'result.json').read_text())
-    assert report['fusion_input'] == 'hard_mask_confidence'
-    assert 'segformer_use_full_posterior:=false' in report['command']
+    assert 'query_backend:=ovn' in report['command']
     assert report['passed'] is (not parent_exits)
     if not parent_exits:
-        assert report['recording']['query']['ack'] == 'nonqueryable'
+        assert report['recording']['query']['ack'] == 'unsupported'
     else:
         assert report['recording']['query']['sent'] is False
     assert report['recording']['target_poses'] == report['recording']['goal_poses'] == []
@@ -262,8 +255,10 @@ def test_query_uses_simulation_budget_with_separate_wall_limit(
     }
     observer.recording = {
         'sim_time': 10.0, 'readiness': {}, 'query': {}, 'target_poses': [],
-        'goal_poses': [], 'bridge_events': [],
+        'goal_poses': [], 'bridge_events': [], 'counts': {'semantic': 3},
     }
+    observer.ovn_terminal = None
+    observer.timing = None
     observer.poses = {'truth': deque(), 'estimate': deque()}
     observer._live_problem = lambda **kwargs: None
     observer._stationary_problem = lambda: None
@@ -373,17 +368,16 @@ def test_runtime_does_not_treat_delayed_active_service_poll_as_deactivation():
     observer = SimpleNamespace(
         recording={'sim_time': 10.0},
         clock_wall=now,
+        case={},
         last={name: (10.0, now) for name in (
-            'rgb', 'imu', 'lidar', 'registered', 'posterior', 'semantic',
-            'costmap', 'truth', 'estimate')},
-        capability=object(),
+            'rgb', 'registered', 'ovn_observations')},
         service_clients={'controllers': object()},
         service_status={'controllers': (True, now - 20.0)},
         navigation=SimpleNamespace(server_is_ready=lambda: True),
         query_publisher=SimpleNamespace(get_subscription_count=lambda: 1),
         _tf_authority_problem=lambda: None,
         get_publishers_info_by_topic=lambda _topic: [
-            SimpleNamespace(node_name='active_perception_node')],
+            SimpleNamespace(node_name='velocity_smoother')],
     )
 
     assert BenchmarkObserver._live_problem(observer) == 'controllers_not_active'
@@ -443,19 +437,17 @@ def test_runtime_records_a_freshness_failure_as_history_not_current_state():
     from semantic_mapping.gazebo.observation import BenchmarkObserver
 
     now = time.monotonic()
-    streams = (
-        'rgb', 'imu', 'lidar', 'registered', 'posterior', 'semantic',
-        'costmap', 'truth', 'estimate',
-    )
+    streams = ('rgb', 'registered', 'ovn_observations')
     observer = SimpleNamespace(
         recording={'sim_time': 10.0},
         clock_wall=now,
+        case={},
         last={name: (10.0, now) for name in streams},
-        capability=object(), service_clients={}, service_status={},
+        service_clients={}, service_status={},
         navigation=SimpleNamespace(server_is_ready=lambda: True),
         query_publisher=SimpleNamespace(get_subscription_count=lambda: 1),
         get_publishers_info_by_topic=lambda topic: [SimpleNamespace(
-            node_name='active_perception_node')],
+            node_name='velocity_smoother')],
         _tf_authority_problem=lambda: None,
     )
     observer.last['rgb'] = (0.0, 0.0)
@@ -469,7 +461,6 @@ def test_runtime_records_a_freshness_failure_as_history_not_current_state():
 
 def test_observer_summarizes_navigation_command_chain_without_raw_samples():
     from geometry_msgs.msg import Twist
-    from std_msgs.msg import Float32, String
     from semantic_mapping.gazebo.observation import BenchmarkObserver
 
     observer = SimpleNamespace(recording={'control': {}})
@@ -478,19 +469,13 @@ def test_observer_summarizes_navigation_command_chain_without_raw_samples():
     moving.angular.z = -0.4
     BenchmarkObserver._command(observer, 'nav_cmd', moving)
     BenchmarkObserver._command(observer, 'nav_cmd', Twist())
-    BenchmarkObserver._speed_scale(observer, Float32(data=0.3))
-    BenchmarkObserver._speed_scale(observer, Float32(data=0.8))
-    BenchmarkObserver._perception_mode(observer, String(data='CAUTIOUS'))
+    BenchmarkObserver._command(observer, 'filtered_cmd', moving)
+    BenchmarkObserver._command(observer, 'filtered_cmd', Twist())
 
     control = observer.recording['control']
     assert control['nav_cmd']['count'] == 2
     assert control['nav_cmd']['nonzero_count'] == 1
     assert control['nav_cmd']['max_linear_mps'] == pytest.approx(0.2)
     assert control['nav_cmd']['max_angular_rps'] == pytest.approx(0.4)
-    assert control['speed_scale'] == {
-        'count': 2, 'min': pytest.approx(0.3),
-        'max': pytest.approx(0.8), 'last': pytest.approx(0.8),
-    }
-    assert control['perception_mode'] == {
-        'count': 1, 'last': 'CAUTIOUS', 'counts': {'CAUTIOUS': 1},
-    }
+    assert control['filtered_cmd']['nonzero_count'] == 1
+    assert control['filtered_cmd']['last']['angular_z'] == 0.

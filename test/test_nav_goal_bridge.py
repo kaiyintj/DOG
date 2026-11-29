@@ -398,6 +398,46 @@ def test_feedback_is_throttled_and_bound_to_active_sequence():
     assert feedback_events[0]['detail'] == 'distance_remaining=2.500'
 
 
+def test_refresh_cancels_only_matching_active_goal_and_awaits_result():
+    node, _, client, _, publisher = make_node()
+    active = accept_goal(node, client, make_goal())
+    node.cancel_for_refresh(SimpleNamespace(data=99))
+    assert active.cancel_calls == 0
+    node.cancel_for_refresh(SimpleNamespace(data=1))
+    node.cancel_for_refresh(SimpleNamespace(data=1))
+    assert active.cancel_calls == 1
+    active.cancel_futures[0].resolve(SimpleNamespace(goals_canceling=[object()]))
+    assert node.active_goal.sequence == 1
+    assert len(client.sent_goals) == 1
+    active.result_future.resolve(SimpleNamespace(status=GoalStatus.STATUS_CANCELED))
+    assert node.active_goal is None
+    assert publisher.messages[-1]['event'] == 'CANCELED'
+
+
+def test_native_logger_reports_canceled_then_succeeded(monkeypatch, tmp_path):
+    import rclpy
+    from semantic_mapping.runtime import nav_goal_bridge_node as bridge_module
+
+    client = FakeActionClient()
+    monkeypatch.setenv('ROS_DOMAIN_ID', '226')
+    monkeypatch.setenv('ROS_LOCALHOST_ONLY', '1')
+    monkeypatch.setenv('ROS_LOG_DIR', str(tmp_path))
+    monkeypatch.setattr(bridge_module, 'ActionClient', lambda *args: client)
+    rclpy.init()
+    node = None
+    try:
+        node = NavGoalBridgeNode()
+        first = accept_goal(node, client, make_goal())
+        first.result_future.resolve(SimpleNamespace(status=GoalStatus.STATUS_CANCELED))
+        second = accept_goal(node, client, make_goal(x=3.))
+        second.result_future.resolve(SimpleNamespace(status=GoalStatus.STATUS_SUCCEEDED))
+        assert node.active_goal is None
+    finally:
+        if node is not None:
+            node.destroy_node()
+        rclpy.shutdown()
+
+
 def test_result_history_is_bounded():
     node, _, _, _, _ = make_node()
     for sequence in range(1, 7):

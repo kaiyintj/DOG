@@ -12,7 +12,7 @@ from semantic_mapping.gazebo.indoor_benchmark import main
 
 
 def run():
-    """Replace only external model-cache and simulator launch dependencies."""
+    """Replace the external simulator while exercising the runner and ROS observer."""
     real_popen = subprocess.Popen
     launched = []
     unrelated = real_popen([sys.executable, '-c', 'import time; time.sleep(60)'])
@@ -29,10 +29,7 @@ def run():
         return process
 
     try:
-        with patch('subprocess.Popen', simulator), patch(
-            'huggingface_hub.snapshot_download',
-            return_value=os.environ['BENCHMARK_TEST_CHECKPOINT'],
-        ):
+        with patch('subprocess.Popen', simulator):
             result = main(sys.argv[1:])
         assert len(launched) == 1 and launched[0].poll() is not None
         assert unrelated.poll() is None, 'runner stopped an unrelated process'

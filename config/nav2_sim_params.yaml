@@ -1,9 +1,4 @@
-# Gazebo semantic-navigation profile. Keep the local geometric obstacle layer
-# for immediate collision avoidance, but let the global planner use the
-# accumulated semantic map. The simulated registered cloud contains transient
-# robot/target returns; feeding it into the rolling global layer can mark every
-# route to a valid standoff point as blocked. Hardware launches continue to use
-# nav2_params.yaml.
+# Go2 indoor navigation with LiDAR obstacle layers.
 amcl:
   ros__parameters:
     use_sim_time: true
@@ -145,7 +140,7 @@ controller_server:
       max_angular_accel: 1.0
       allow_reversing: false
       transform_tolerance: 0.2
-      use_collision_detection: false
+      use_collision_detection: true
       max_allowed_time_to_collision_up_to_carrot: 1.0
       use_regulated_linear_velocity_scaling: true
       use_cost_regulated_linear_velocity_scaling: true
@@ -217,7 +212,7 @@ global_costmap:
       height: 50
       track_unknown_space: true
       plugins:
-      - semantic_layer
+      - obstacle_layer
       - inflation_layer
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
@@ -234,14 +229,6 @@ global_costmap:
           raytrace_min_range: 0.0
           obstacle_max_range: 4.0
           obstacle_min_range: 0.0
-      semantic_layer:
-        plugin: nav2_costmap_2d::StaticLayer
-        map_topic: /semantic_cost_map
-        subscribe_to_updates: false
-        map_subscribe_transient_local: true
-        transform_tolerance: 0.5
-        lethal_cost_threshold: 100
-        track_unknown_space: true
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
         cost_scaling_factor: 2.0

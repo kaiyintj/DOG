@@ -1,180 +1,49 @@
-# semantic_mapping
+# DOG · Go2 低机位开放词汇目标导航
 
-**论文写作入口：**[低机位四足机器人目标导航与原地复核](docs/paper/README.md)，包含当前方案、实验结果、相关文献及便携数据。
+在 ROS 2 Humble 和 Gazebo Classic 中运行 Go2 低机位室内开放词汇目标导航（OVN）。YOLO-World 检测与 RGB/LiDAR 投影生成三维实例候选，任务节点可在发出接近目标前执行原地复核。FAST-LIO 提供定位，Nav2 负责规划与控制。
 
-ROS 2 Humble semantic mapping and language navigation for quadruped robots.
-The maintained path is:
+当前查询入口支持 `chair`、`table`、`sofa` 和 `bed`。正式闭环评测覆盖 Small House 的 `chair`、`table` 和 G4.3 Hospital 的 `chair`、`sofa`；医院 `table`、`bed` 仅作准入复测或诊断，未纳入医院正式矩阵。Nav2 使用 LiDAR 几何代价地图，速度平滑器直接将控制命令发到 `/cmd_vel_champ`。复核方法、实验结果与便携数据见[论文资料](docs/paper/README.md)。
 
-```text
-RGB + LiDAR + IMU
-  -> FAST-LIO
-  -> SegFormer
-  -> camera-LiDAR projection
-  -> reliability-weighted Dirichlet voxel fusion (GA-BSVM)
-  -> semantic map and filtered approach goal
-  -> Nav2
-  -> robot
-```
+## 启动 Small House
 
-SegFormer is the primary closed-set backend. CLIP remains available as an
-open-vocabulary comparison backend and is not mixed into SegFormer results.
-The primary query interface uses category/colour aliases, not unrestricted language
-understanding. “Query published” confirms delivery, not acceptance or arrival.
-
-## Semantic profiles
-
-One profile is selected for an entire run. Switching profile requires restarting
-the semantic map because the posterior dimensions differ.
-
-| Profile | Project classes | Checkpoint | Gazebo world |
-| --- | --- | --- | --- |
-| `outdoor13` | Existing outdoor 13-class ontology | Cityscapes B0 | `school_parking_lot` |
-| `indoor7` | floor, wall, door, chair, table, shelf, bed, unknown | ADE20K B0 | `aws_small_house` |
-
-Navigation uses semantic roles rather than fixed class IDs. `road` is traversable
-outdoors and `floor` is traversable indoors. The semantic map keeps them as distinct
-classes.
-
-## Quick start: Gazebo
-
-Build once after changing this package:
+在工作区终端构建：
 
 ```bash
-cd ~/ws
+cd /home/yk/ws
 source /opt/ros/humble/setup.bash
-colcon build --symlink-install --packages-select semantic_mapping
+colcon build --base-paths src --symlink-install --packages-select semantic_mapping
 source install/setup.bash
 ```
 
-Start Small House with mapping, SegFormer, GA-BSVM and FAST-LIO RViz:
+终端 1 启动 OVN 原地复核。前提是工作区已有 Go2 仿真、FAST-LIO、Nav2、本地 OVN 权重和可用的 CUDA 推理环境。用 `Ctrl+C` 停止本次启动。
 
 ```bash
-source /opt/ros/humble/setup.bash
-source ~/ws/install/setup.bash
-export HF_HOME=~/ws/.cache/huggingface
-
 ros2 launch semantic_mapping semantic_sim.launch.py \
-  ontology_profile:=indoor7 \
-  world:=aws_small_house \
-  navigation_enabled:=false \
-  gui:=true \
-  rviz:=true
+  ontology_profile:=indoor7 world:=aws_small_house query_backend:=ovn \
+  verify_policy:=static verification_partition:=P0 \
+  navigation_enabled:=true gui:=false rviz:=false
 ```
 
-`navigation_enabled:=false` is the keyboard-mapping mode. SegFormer and GA-BSVM
-still run, while Nav2, the goal bridge and active speed modulation stay off. Stop
-the keyboard before enabling navigation so `/cmd_vel_champ` has one publisher.
-
-For the corresponding outdoor run, use:
-
-```text
-ontology_profile:=outdoor13 world:=school_parking_lot
-```
-
-The complete keyboard-to-navigation transition, RViz displays, queries and
-troubleshooting are in [RUNBOOK.md](docs/RUNBOOK.md).
-
-With the semantic stack running, send a query directly:
+导航就绪后，从终端 2 发送一次目标查询：
 
 ```bash
-export ROS_DOMAIN_ID=216 ROS_LOCALHOST_ONLY=1
 source /opt/ros/humble/setup.bash
-source ~/ws/install/setup.bash
-ros2 run semantic_mapping semantic_query chair
+source /home/yk/ws/install/setup.bash
+export ROS_DOMAIN_ID=216 ROS_LOCALHOST_ONLY=1
+ros2 topic pub --once /text_query std_msgs/msg/String '{data: chair}'
 ```
 
-如果地图里有多个同类物体，GA-BSVM 会先按语义、证据和距离评分排序；排名靠前的物体
-没有满足 traversability、同侧和距离约束的接近点时，最多继续尝试下一个候选物体。
-候选确认可行前不会发布 `/query_target_pose`；两个候选都失败时会保留查询，等地图
-revision 变化且至少间隔 1 秒后再重试。`query_max_candidates` 仍只控制候选构造，
-每轮候选尝试数由 `query_fallback_max_attempts`（默认 2）控制。
-接近点快照先按本轮候选的搜索邻域筛选，再计算语义置信度；候选共享快照。
-规划器返回目标和接近点决策后，由 ROS 节点统一发布。
+`/query_target_pose` 表示估计的目标位置，`/goal_pose` 表示接近点。查询消息送达后，仍需用 Nav2 的执行结果和独立验收记录判断任务是否完成。完整环境、启动、观测和退出流程见[运行手册](docs/RUNBOOK.md)。
 
-No topic listeners are required for navigation; they are only diagnostics.
+## 代码与实验入口
 
-## Main runtime interfaces
-
-| Topic | Meaning |
+| 路径 | 用途 |
 | --- | --- |
-| `/segformer/project_posterior` | Full project-class posterior |
-| `/semantic_cloud` | Class-coloured 3D semantic map |
-| `/uncertainty_cloud` | Fused uncertainty cloud |
-| `/voxel_entropy_data` | Path uncertainty input for speed modulation |
-| `/semantic_cost_map` | Nav2 semantic cost layer |
-| `/text_query` | Language query input |
-| `/query_target_pose` | Estimated target surface-cluster pose |
-| `/goal_pose` | Checked approach pose sent toward Nav2 |
-| `/semantic_speed_scale` | Active-perception velocity multiplier |
-| `/perception_mode` | Speed-gate state and stale-input reason |
+| `semantic_mapping/runtime/ovn/` | 检测、实例地图、规划、任务管理与复核 |
+| `semantic_mapping/gazebo/` | 传感器启动门、单案例和批次运行 |
+| `semantic_mapping/offline/` | 导航评分与已有证据的离线分析 |
+| `config/benchmark/` | 实验清单、复核词表与独立验收合同 |
 
-`/query_target_pose` is an observation estimate. `/goal_pose` is the approach point
-after the traversability, robot-side and distance filters. Nav2 plans and controls
-the route using costmaps. The Gazebo preset disables the RPP predictive collision
-veto; these filters do not establish collision-free arrival.
+Small House 场景资产由工作区的 `go2_config` 提供，Hospital 由 `aws_robomaker_hospital_world` 提供。批次结果保存到 `/home/yk/ws/indoor_benchmark_runs/<world>/<run>/`。本仓库保存现役方法、配置、测试与便携结果，不包含运行所需的外部 ROS 包、场景资产、模型权重或原始实验录包。单案例、批次和独立评分命令见[室内实验指南](docs/INDOOR_GAZEBO_BENCHMARK.md)。近期结果和适用范围见[项目状态](docs/PROJECT_STATUS.md)。
 
-## Repository layout
-
-```text
-config/                 Runtime presets
-  benchmark/            Versioned static experiment manifests
-launch/                 ROS 2 launch composition
-semantic_mapping/
-  runtime/              Online nodes, shared semantic math and checkpoint checks
-  offline/              SegFormer training and single-image inspection
-  gazebo/               Simulation startup gate and benchmark runner support
-  carla/                CARLA-only capture and evaluation
-benchmark_runs/         Legacy local output; ignored by Git
-docs/                   Current runbooks and focused experiment documents
-test/                   Unit and integration tests
-```
-
-For reading on Windows, start with [current status](docs/PROJECT_STATUS.md),
-[indoor Gazebo results](docs/results/indoor_gazebo_20260915_20260918/README.md),
-[Lite3 observations](docs/results/lite3_20260924_20260926/README.md), and
-[CARLA Motion V2 results](docs/results/carla_motion_v2_20260813/README.md).
-These are dated summaries; large ROS bags, raw images, model weights and local
-workspace inventories are stored separately and are not needed to browse this repository.
-
-New indoor recordings belong to `/home/yk/ws/indoor_benchmark_runs/<world>/<run>/`.
-
-`segformer_image`, `segformer_dataset`, `segformer_finetune`, `segformer_checkpoint`
-and `sim_sensor_gate` keep their existing command names. Rebuild this package after
-updating so installed commands point to the reorganized modules. Online inference
-imports shared checkpoint checks directly and does not import the training module.
-
-Gazebo world assets belong to `go2_config`; benchmark manifests belong to this
-package because they describe semantic targets, starts and ground truth.
-
-## Documentation
-
-- [Current capability and open work](docs/PROJECT_STATUS.md)
-- [Commands for Gazebo, Bag and diagnostics](docs/RUNBOOK.md)
-- [Indoor profile and Small House benchmark](docs/INDOOR_GAZEBO_BENCHMARK.md)
-- [Lite3 real-robot handoff](docs/LITE3_REAL_HANDOFF.md)
-- [CARLA image benchmark](docs/CARLA_IMAGE_BENCHMARK.md)
-- [CARLA reliability benchmark](docs/CARLA_RELIABILITY_BENCHMARK.md)
-- [SegFormer electric-bicycle fine-tuning](docs/SEGFORMER_EBIKE_FINETUNE.md)
-
-Files under `docs/research/` are optional background material. Current commands and
-capability claims live only in the documents listed above.
-
-## Current boundary
-
-Outdoor Gazebo has an established working path. Indoor Small House has working
-sensors, FAST-LIO startup, SegFormer/GA-BSVM fusion and fail-closed negative cases.
-Historical chair runs on September 16 and 18 reached SUCCEEDED; the latest code
-changes still need a new Gazebo run. Table positive navigation, repeatability,
-collision-free arrival and speed-modulation benefit remain unverified.
-See [dated evidence and limitations](docs/PROJECT_STATUS.md).
-
-Lite3 remains fail closed for motion until its calibration, TF authority and SDK
-safety bridge are accepted. See the dedicated handoff before any real-robot work.
-
-For a focused check after an edit:
-
-```bash
-cd ~/ws/src/semantic_mapping
-python3 -m py_compile launch/semantic_sim.launch.py
-git diff --check
-```
+此前的闭集语义建图、体素融合、CARLA 与 Lite3 实机路线已退役，不再是当前运行入口。旧实现和协议可在 Git 历史的 `23a7c38` 版本查阅；保留的少量历史文档仅供证据溯源。

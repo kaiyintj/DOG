@@ -4,6 +4,23 @@
 import numpy as np
 
 
+def resolve_pointcloud_frame(configured_frame, message_frame, fallback_frame):
+    """Prefer the configured frame, then the cloud header and fallback."""
+    for frame in (configured_frame, message_frame, fallback_frame):
+        frame = str(frame or '').strip().lstrip('/')
+        if frame:
+            return frame
+    return ''
+
+
+def parse_livox_points(message):
+    """Read finite Livox points beyond the sensor's minimum range."""
+    points = np.asarray([(p.x, p.y, p.z) for p in message.points], dtype=np.float32)
+    points = points.reshape(-1, 3)
+    valid = np.isfinite(points).all(axis=1) & (np.linalg.norm(points, axis=1) > 0.1)
+    return points[valid]
+
+
 def scale_camera_matrix(
     camera_matrix,
     calibration_width,

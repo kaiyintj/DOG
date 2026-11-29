@@ -13,17 +13,10 @@ def generate_launch_description():
     core_launch = os.path.join(
         package_share, 'launch', 'nav_with_remap.launch.py')
     default_nav2_params = os.path.join(
-        package_share, 'config', 'nav2_sim_params.yaml')
-    simulation_profile = os.path.join(
-        package_share, 'config', 'semantic_mapping_sim_livox.yaml')
-
+        package_share, 'config', 'nav2_sim_geometry_params.yaml')
     params_file = LaunchConfiguration('params_file')
     use_sim_time = LaunchConfiguration('use_sim_time')
     odom_topic = LaunchConfiguration('odom_topic')
-    active_perception_enabled = LaunchConfiguration(
-        'active_perception_enabled')
-    active_perception_params_file = LaunchConfiguration(
-        'active_perception_params_file')
     goal_bridge_enabled = LaunchConfiguration('goal_bridge_enabled')
 
     return LaunchDescription([
@@ -40,14 +33,6 @@ def generate_launch_description():
             default_value='/odom',
             description='Simulation odometry topic consumed by Nav2.'),
         DeclareLaunchArgument(
-            'active_perception_enabled',
-            default_value='true',
-            description='Start the fail-closed velocity safety gate.'),
-        DeclareLaunchArgument(
-            'active_perception_params_file',
-            default_value=simulation_profile,
-            description='Simulation active-perception parameter profile.'),
-        DeclareLaunchArgument(
             'goal_bridge_enabled',
             default_value='true',
             description='Forward semantic goals to Nav2 in simulation.'),
@@ -61,9 +46,6 @@ def generate_launch_description():
                 'use_sim_time': use_sim_time,
                 'params_file': params_file,
                 'odom_topic': '/navigation/odometry',
-                'active_perception_enabled': active_perception_enabled,
-                'active_perception_params_file': (
-                    active_perception_params_file),
                 'goal_bridge_enabled': goal_bridge_enabled,
             }.items()),
     ])

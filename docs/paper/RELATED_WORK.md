@@ -20,7 +20,7 @@
 
 ## CLOSER
 
-**CLOSER: Evidence-Aware Active Visual Verification for Embodied Object-Goal Navigation**，arXiv 预印本，2026。方法追踪候选，融合多视角证据并判断证据是否充分，证据不足时使用训练得到的策略主动靠近。作者报告过相邻实例间的跟踪切换。本文的 near 臂为预设距离的靠近复核，不能声称直接实现或完整复现了 CLOSER。[论文](https://arxiv.org/abs/2610.28476)
+**CLOSER: Evidence-Aware Active Visual Verification for Embodied Object-Goal Navigation**，arXiv 预印本，2026。方法追踪候选，融合多视角证据并判断证据是否充分，证据不足时使用训练得到的策略主动靠近。作者报告过相邻实例间的跟踪切换。本文的 near 臂为预设距离（1.0–1.5 m）的靠近复核，不能声称直接实现或完整复现了 CLOSER。同时，本文 G4.0 A 的 1,187 对 0.36 m vs. 0.88 m 严格配对视点实验从相机几何角度揭示了“主动靠近验证”在低机位四足平台上的物理失效边界：0.88 m 高度下抵近至 1.0–1.5 m 仍能保持高接受率，但 0.36 m 高度下抵近至 1.0–1.5 m 会引起严重的画面上边截断（`chair` 1.0 m 上边截断率 100%，接受率从 0.88 m 的 75.8% 跌至 37.9%；`bed` 1.5 m 从 100% 跌至 0%）或退化为仰视桌底视角（`table` 1.5 m 接受率 0.0%，而 4.5 m 处达 41.0%），且闭环中额外近距离机动显著推高了验证耗时（中位数 62.2–72.0 s vs. 原地复核 9.4–13.6 s）。[论文](https://arxiv.org/abs/2610.28476)
 
 ## 待验证的问题
 
