@@ -85,14 +85,14 @@ def gate(group, overlaps, tau):
 
 
 def verify_frame(category, projected, v0, v2, *, verification_partition='P0',
-                 partition_table=None):
+                 partition_table=None, class_mapping=CLASSES):
     if verification_partition not in PARTITION_VARIANTS:
         raise ValueError(f'Unknown verification partition: {verification_partition}')
     if projected is None:
         return dict(v0_candidate=None, margin=None, verdict='NO_PROJECTION')
     x0, y0, x1, y1 = projected
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    matches = (item for item in v0 if CLASSES.get(item['label']) == category
+    matches = (item for item in v0 if class_mapping.get(item['label']) == category
                and item['box'][0] <= cx <= item['box'][2]
                and item['box'][1] <= cy <= item['box'][3])
     candidate = max(matches, key=lambda item: item['score'], default=None)
@@ -103,7 +103,7 @@ def verify_frame(category, projected, v0, v2, *, verification_partition='P0',
     for item in v2:
         label = item['label']
         if groups is None:
-            group = CLASSES.get(label)
+            group = class_mapping.get(label)
         else:
             partition_group = groups[label]
             if verification_partition == 'P1-C' and partition_group == 'B':

@@ -24,6 +24,14 @@ def evaluate_run(run_dir, contract, contact_audit=None):
     result = evaluate_task(report.get('recording') or {}, refs, occluders, contract, contact,
                            geometry_evidence=report.get('independent_geometry_evidence'),
                            skipped_occluders=skipped)
+    if case.get('target_color'):
+        pubs = report.get('metrics', {}).get('attribute_publications', [])
+        result['attribute_publications'] = pubs
+        result['requested_color'] = case['target_color']
+        if not pubs or not all(x['matches'] for x in pubs):
+            result.update(success=False, functional_success=False,
+                          functional_stage='wrong_or_unresolved_attribute_publication',
+                          stage='wrong_or_unresolved_attribute_publication')
     result.update(case_id=report.get('case_id'), benchmark_reason=report.get('reason'),
                   termination=(report.get('recording') or {}).get('termination'),
                   acceptance_version='explicit_target_navigation_v1',

@@ -18,9 +18,8 @@ import psutil
 from scipy.spatial.transform import Rotation
 import yaml
 
-from semantic_mapping.gazebo.experiment_run import (
-    OwnedExperiment, stop_owned_process as _stop_owned_process,
-)
+from semantic_mapping.gazebo.experiment_run import OwnedExperiment
+from semantic_mapping.runtime.ovn.query_parser import parse_query, load_aliases
 from semantic_mapping.runtime.ovn.verification import QUERY_CATEGORIES
 
 
@@ -109,6 +108,17 @@ def evaluate_case(case, recording):
         if not candidates or case['instance_policy'] != 'nearest_same_class_gt':
             raise ValueError('A smoke case requires same-class GT model origins')
         nearest = min(candidates, key=lambda t: math.dist(target_world[:2], t['pose'][:2]))
+        if case.get('target_color'):
+            pubs = []
+            for item in targets:
+                pos = (world_from_odom @ _pose_matrix(item, 'odom'))[:3, 3]
+                gt = min(candidates, key=lambda x: math.dist(pos[:2], x['pose'][:2]))
+                distance = math.dist(pos[:2], gt['pose'][:2])
+                pubs.append(dict(estimated_world_xyz=pos.tolist(), nearest_gt_id=gt['id'],
+                                 nearest_gt_color=gt.get('color'), distance_xy_m=distance,
+                                 matches=bool(distance <= case['target_origin_tolerance_xy_m']
+                                              and gt.get('color') == case['target_color'])))
+            metrics['attribute_publications'] = pubs
         metrics.update(
             nearest_gt_id=nearest['id'], target_world_xyz=target_world.tolist(),
             target_to_gt_model_origin_xy_m=math.dist(target_world[:2], nearest['pose'][:2]),
@@ -138,7 +148,9 @@ def evaluate_case(case, recording):
             recording['termination'] == 'nav_terminal' and completed
             and recording.get('stop_observation', {}).get('passed') is True
             and metrics['target_to_gt_model_origin_xy_m'] <= case['target_origin_tolerance_xy_m']
-            and metrics['final_robot_to_goal_gt_xy_m'] <= .5)
+            and metrics['final_robot_to_goal_gt_xy_m'] <= .5
+            and (not case.get('target_color')
+                 or all(x['matches'] for x in metrics['attribute_publications'])))
         result.update(
             passed=bool(passed),
             reason='navigation_chain_smoke_pass' if passed else 'navigation_failed',
@@ -163,7 +175,8 @@ def _load_case(manifest_path, case_id, *, warmup_sim_sec=None):
     if warmup_sim_sec is not None:
         case['warmup_sim_sec'] = warmup_sim_sec
     if case.get('query_backend') != 'ovn':
-        raise ValueError('Use an OVN manifest (query_backend: ovn); closed-set cases require their historical revision')
+        raise ValueError('Use an OVN manifest (query_backend: ovn); '
+                         'closed-set cases require their historical revision')
     case.pop('cases')
     starts = [entry for entry in case.pop('robot_starts') if entry['id'] == case['start']]
     if len(starts) != 1:
@@ -200,7 +213,31 @@ def _load_case(manifest_path, case_id, *, warmup_sim_sec=None):
             'navigation_success', 'no_target_or_goal', 'start_validation'):
         raise ValueError('Unsupported expected outcome')
     if case['expected'] != 'start_validation':
-        status = 'accepted' if case['query'].strip().lower() in QUERY_CATEGORIES else 'unsupported'
+        try:
+            package = Path(get_package_share_directory('semantic_mapping'))
+            vocab = package / 'config/ovn_vocabulary.yaml'
+            parsed = parse_query(case['query'], load_aliases(vocab if vocab.is_file() else None))
+            policy = case.get('verify_policy', 'none')
+            partition = case.get('verification_partition', 'P0')
+            if parsed.dimensions and (policy != 'static' or partition != 'P0'):
+                raise ValueError('attribute query requires Static-P0')
+            if parsed.category not in QUERY_CATEGORIES and policy != 'none' and partition != 'P0':
+                raise ValueError('new category requires P0')
+            status = 'accepted'
+        except (ValueError, TypeError):
+            status = 'unsupported'
+        if status == 'accepted' and case['expected'] == 'navigation_success':
+            if parsed.attributes:
+                raise ValueError('strict benchmark acceptance does not support material/style GT')
+            if case.get('target_class') != parsed.category:
+                raise ValueError('navigation success requires target_class to match query '
+                                 'category')
+            if parsed.colors:
+                if case.get('target_color') != parsed.colors[0]:
+                    raise ValueError('attribute success case requires explicit color GT')
+                if not any(x.get('color') == case['target_color'] and x['class'] == parsed.category
+                           for x in case['targets']):
+                    raise ValueError('no registered target of requested color')
         expected = 'accepted' if case['expected'] == 'navigation_success' else case['query_status']
         if status != expected:
             raise ValueError(f'Case expects {expected}, OVN gives {status}')
@@ -336,8 +373,8 @@ def main(argv=None):
                 stable = observer.recording
                 observer.timing.emit('terminal', sim_ns=round(stable.get('sim_time', 0.) * 1e9),
                                      reason=stable['termination'],
-                                     clock_age_wall_sec=(now - observer.clock_wall
-                                                         if observer.clock_wall is not None else None),
+                                     clock_age_wall_sec=(None if observer.clock_wall is None
+                                                         else now - observer.clock_wall),
                                      last_ovn_observation_sec=observer.last.get(
                                          'ovn_observations', (None,))[0])
             report['recording'] = observer.recording

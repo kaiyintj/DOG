@@ -25,9 +25,14 @@ import yaml
 
 from semantic_mapping.runtime.timing import Timing, manager_tick, stamp_ns
 
-from .planning import (APPROACH_SURFACE_LIMIT, INSCRIBED, Grid, aabb_line_blocked, aabb_surface_distance,
+from .planning import (APPROACH_SURFACE_LIMIT, INSCRIBED, Grid, aabb_line_blocked,
+                       aabb_surface_distance,
                        approach_points, footprint_clear, frontiers, verification_points)
-from .verification import QUERY_CATEGORIES, VERIFY_POLICIES, WAIT_SIM_SEC, transform, viewpoint_verdict
+from .verification import (
+    FRAME_COUNT, QUERY_CATEGORIES, VERIFY_POLICIES, WAIT_SIM_SEC, transform, viewpoint_verdict,
+)
+from .query_parser import load_aliases, parse_query
+from .attribute_verification import combined_verdict
 
 VERIFY_STATES = ('VERIFY_MOVE', 'VERIFY_LOOK', 'VERIFY_WAIT')
 NON_PERCEPTUAL_FAILURES = {
@@ -73,6 +78,14 @@ class TaskManager(Node):
         self.verify_policy = self.declare_parameter('verify_policy', 'none').value
         if self.verify_policy not in VERIFY_POLICIES:
             raise ValueError(f'Unknown verification policy {self.verify_policy}')
+        self.verification_partition = self.declare_parameter('verification_partition', 'P0').value
+        vocabulary = self.declare_parameter('query_vocabulary', '').value
+        self.query_aliases = load_aliases(vocabulary or None)
+        self.attribute_query = None
+        self.attribute_preload_pending = False
+        self.query_id = 0
+        self.vocab_category = None
+        self.pending_vocab = None
         config = self.declare_parameter('ovn_config', '').value
         self.base_frame = 'base_link'
         if self.verify_policy == 'far':
@@ -136,6 +149,8 @@ class TaskManager(Node):
         if self.verify_policy != 'none':
             self.verify_requests = self.create_publisher(String, '/ovn/verify_request', 10)
             self.create_subscription(String, '/ovn/verify_result', self.verify_result, 10)
+        self.active_query = self.create_publisher(String, '/ovn/active_query', 10)
+        self.create_subscription(String, '/ovn/active_query_ack', self.active_query_ack, 10)
         self.create_subscription(String, '/text_query', self.query, 10)
         self.create_subscription(String, '/ovn/instances', self.read_instances, 10)
         self.create_subscription(String, '/ovn/detector_stats', self.read_stats, 10)
@@ -261,19 +276,83 @@ class TaskManager(Node):
                   peak_instances=self.peak_instances, exploration_goals=len(self.explore_targets))
 
     def query(self, message):
-        text = message.data.strip().lower()
-        if text not in QUERY_CATEGORIES:
-            self.emit('unsupported_query', query=text)
+        try:
+            parsed = parse_query(message.data, self.query_aliases)
+        except (ValueError, TypeError) as exc:
+            self.emit('unsupported_query', query=message.data, detail=str(exc))
             return
-        if self.state != 'IDLE':
+        if parsed.dimensions and (self.verify_policy != 'static'
+                                  or self.verification_partition != 'P0'):
+            self.emit('unsupported_query', query=message.data,
+                      detail='attribute query requires Static-P0')
             return
-        self.category, self.started = text, self.time()
-        self.set_state('LOOK_AROUND', 'query_received', query=text)
+        dynamic = parsed.category not in QUERY_CATEGORIES
+        if dynamic and self.verify_policy != 'none' and self.verification_partition != 'P0':
+            self.emit('unsupported_query', query=message.data, detail='new category requires P0')
+            return
+        if self.state not in ('IDLE', 'DONE') or self.sent is not None:
+            return
+        if self.state == 'DONE':
+            # Completed query only: reuse immutable base-category InstanceMap, reset query budgets.
+            self.bad_instances.clear()
+            self.verification_progress.clear()
+            self.explore_targets.clear()
+            self.frontier_visits.clear()
+            self.frontier_failures.clear()
+            self.frontier_count, self.frontier = 0, None
+            self.instance = self.verification = self.last_approach = None
+            self.approach_active = False
+            self.approach_refresh = None
+            self.approach_refreshes = self.approach_abort_retries = 0
+            self.next_instance_check = 0.
+            self.spin_angle = math.tau
+            self.reset_spin()
+        self.query_id += 1
+        self.category, self.started = parsed.category, self.time()
+        self.attribute_query = parsed.as_dict() if parsed.dimensions else None
+        self.attribute_preload_pending = bool(self.attribute_query)
+        # Legacy queries keep exactly the dormant default vocabulary, unless a previous
+        # extended query changed it; then require acknowledged restoration.
+        switch = dynamic or self.vocab_category not in (None, *QUERY_CATEGORIES)
+        if switch:
+            self.pending_vocab = dict(query_id=self.query_id, category=self.category)
+            self.vocab_category = 'pending'  # force restore even after missing/late ACK
+            self.set_state('WAIT_VOCAB', 'query_received', query=message.data.strip().lower(),
+                           parsed_query=parsed.as_dict(), query_id=self.query_id)
+        else:
+            self.set_state('LOOK_AROUND', 'query_received', query=message.data.strip().lower(),
+                           parsed_query=parsed.as_dict(), query_id=self.query_id)
+        if switch or self.attribute_query:
+            notice = dict(parsed.as_dict(), query_id=self.query_id,
+                          preload_attribute_encoder=bool(self.attribute_query),
+                          preload_only=not switch)
+            self.active_query.publish(String(data=json.dumps(notice)))
+
+    def active_query_ack(self, message):
+        data = json.loads(message.data)
+        if data.get('attribute_preload_done'):
+            if data['query_id'] == self.query_id and self.attribute_preload_pending:
+                self.attribute_preload_pending = False
+                self.emit('attribute_preload_done', query_id=self.query_id, ready=data['ready'])
+            return
+        if self.state != 'WAIT_VOCAB' or self.pending_vocab is None:
+            return
+        if any(data.get(k) != self.pending_vocab[k] for k in ('query_id', 'category')):
+            return
+        self.pending_vocab = None
+        if not data.get('ready'):
+            self.set_state('DONE', 'vocabulary_unavailable', category=self.category)
+            return
+        self.vocab_category = data['category']
+        self.set_state('LOOK_AROUND', 'active_query_ready', category=self.category,
+                       query_id=self.query_id, v0_words=data.get('v0_words'),
+                       attribute_words_in_v0=data.get('attribute_words_in_v0'))
 
     def available(self):
         return sorted((item for item in self.instances if item['category'] == self.category
                        and item['publishable'] and item['id'] not in self.bad_instances
-                       and self.verification_progress.get(item['id'], {}).get('cooldown_position') is None),
+                       and self.verification_progress.get(item['id'], {}).get(
+                           'cooldown_position') is None),
                       key=lambda item: math.dist(self.robot, item['centroid'][:2]))
 
     def release_cooldowns(self):
@@ -410,15 +489,17 @@ class TaskManager(Node):
         instance_id = self.instance['id']
         progress = self.verification_progress.setdefault(
             instance_id, dict(viewpoint_count=0, previous_viewpoint=None,
-                              cooldown_count=0, cooldown_position=None))
+                              cooldown_count=0, cooldown_position=None, attribute_failures=0))
         self.verification_attempt += 1
         self.verification = dict(
             instance_id=instance_id, category=self.instance['category'],
             centroid=self.instance['centroid'], aabb=self.instance['aabb'],
-            request_id=f'{instance_id}:{self.verification_attempt}',
+            request_id=f'{instance_id}:{self.verification_attempt}', query_id=self.query_id,
             viewpoint_index=progress['viewpoint_count'] + 1, viewpoint=None, full_view=None,
             cooldown_count=progress['cooldown_count'],
         )
+        if getattr(self, 'attribute_query', None):
+            self.verification['attribute_query'] = self.attribute_query
         self.verify_started = self.time()
         self.set_state('VERIFY_MOVE', 'verification_started',
                        centroid=self.instance['centroid'], category=self.instance['category'],
@@ -489,29 +570,47 @@ class TaskManager(Node):
                 self.emit('verification_turn_tolerance_accepted', residual_rad=residual,
                           request_id=context['request_id'])
         context['settle_start'] = self.time()
-        self.set_state('VERIFY_LOOK', 'verification_viewpoint_reached', request_id=context['request_id'])
+        self.set_state('VERIFY_LOOK', 'verification_viewpoint_reached',
+                       request_id=context['request_id'])
 
     def verify_look(self):
         context = self.verification
-        if self.time() - context['settle_start'] < 1.:
+        # Wait outside VERIFY_WAIT so a cold start cannot consume the frame budget.
+        if self.attribute_preload_pending or self.time() - context['settle_start'] < 1.:
             return
         context['request_stamp'] = self.time()
         request = {key: context[key] for key in
-                   ('request_id', 'instance_id', 'category', 'centroid', 'aabb')}
+                   ('request_id', 'query_id', 'instance_id', 'category', 'centroid', 'aabb')}
+        if 'attribute_query' in context:
+            request['attribute_query'] = context['attribute_query']
         self.set_state('VERIFY_WAIT', 'verification_requested', request_id=context['request_id'])
         self.verify_requests.publish(String(data=json.dumps(request)))
 
     def verify_result(self, message):
         data = json.loads(message.data)
-        if self.state == 'VERIFY_WAIT' and data['request_id'] == self.verification['request_id']:
-            now = self.time()
-            if now - self.started >= 240.:
-                self.finish_verification('NO_EVIDENCE', 'exploration_budget_elapsed')
-                self.finish_exploration('time_budget')
-            elif now - self.verification['request_stamp'] >= WAIT_SIM_SEC:
-                self.finish_verification('NO_EVIDENCE', 'wait_timeout')
+        if self.state != 'VERIFY_WAIT' or data['request_id'] != self.verification['request_id']:
+            return
+        # Older requests and fixtures did not carry query_id.
+        if (('query_id' in self.verification or 'query_id' in data)
+                and data.get('query_id') != self.query_id):
+            return
+        now = self.time()
+        if now - self.started >= 240.:
+            self.finish_verification('NO_EVIDENCE', 'exploration_budget_elapsed')
+            self.finish_exploration('time_budget')
+        elif now - self.verification['request_stamp'] >= WAIT_SIM_SEC:
+            self.finish_verification('NO_EVIDENCE', 'wait_timeout')
+        else:
+            frames = data['frames']
+            query = self.verification.get('attribute_query')
+            if query:
+                verdict = combined_verdict(frames, query)
+                self.verification['attribute_summary'] = verdict
+                self.finish_verification(
+                    verdict['verdict'], verdict['failure_reason'] or 'frame_verdict', frames)
+            elif len(frames) != FRAME_COUNT:
+                self.finish_verification('NO_EVIDENCE', 'incomplete_frames', frames)
             else:
-                frames = data['frames']
                 self.finish_verification(viewpoint_verdict(frames), 'frame_verdict', frames)
 
     def finish_verification(self, verdict, detail, frames=()):
@@ -522,16 +621,21 @@ class TaskManager(Node):
             failure_class = 'non_perceptual'
             progress['cooldown_count'] += 1
             context['cooldown_count'] = progress['cooldown_count']
-        elif detail == 'frame_verdict' and verdict != 'ACCEPT':
+        elif detail in ('frame_verdict', 'incomplete_frames', 'category_rejected',
+                        'category_no_evidence',
+                        'attribute_rejected', 'attribute_no_evidence') and verdict != 'ACCEPT':
             failure_class = 'perceptual'
         context['verdict'] = verdict
         self.emit('verification_decision', detail=detail, failure_class=failure_class,
-                  request_id=context['request_id'],
+                  query_id=context.get('query_id'), request_id=context['request_id'],
                   category=context['category'], centroid=context['centroid'],
                   reached_pose=self.robot.tolist() if 'settle_start' in context else None,
                   duration_sim_sec=self.time() - self.verify_started,
                   margins=[frame['margin'] for frame in frames],
-                  frame_verdicts=[frame['verdict'] for frame in frames])
+                  frame_verdicts=[frame['verdict'] for frame in frames],
+                  **({'attribute_summary': context.get('attribute_summary'),
+                      'attribute_frame_votes': [frame.get('attribute_votes') for frame in frames]}
+                     if context.get('attribute_query') else {}))
         if detail == 'exploration_budget_elapsed':
             return
         if failure_class == 'non_perceptual':
@@ -547,6 +651,16 @@ class TaskManager(Node):
         progress['previous_viewpoint'] = context['viewpoint']
         if verdict == 'ACCEPT':
             self.approach()
+        elif detail in ('attribute_rejected', 'attribute_no_evidence'):
+            progress['attribute_failures'] = progress.get('attribute_failures', 0) + 1
+            if progress['attribute_failures'] >= 2:
+                self.reject_instance(detail)
+            else:
+                # First attribute failure only: revisit after independent >=1m displacement.
+                position = self.robot.tolist()
+                progress['cooldown_position'] = position
+                self.set_state('CHECK', 'verification_cooldown_entered', detail=detail,
+                               cooldown_position=position, request_id=context['request_id'])
         elif progress['viewpoint_count'] < 2:
             self.start_verification()
         else:
@@ -670,7 +784,8 @@ class TaskManager(Node):
         self.last_approach = point
         self.set_state('APPROACH', 'approach_published', sequence=self.sequence,
                        instance=self.instance, anchor_aabb=anchor['aabb'], approach=point,
-                       retry=retry, refresh_trigger=trigger, approach_attempt=self.approach_attempt,
+                       retry=retry, refresh_trigger=trigger,
+                       approach_attempt=self.approach_attempt,
                        approach_candidate_count=candidate_count)
         self.target.publish(make_pose(self.instance['centroid'], 0., stamp, self.frame))
         self.goal.publish(make_pose([*point, 0.], angle, stamp, self.frame))
@@ -716,6 +831,11 @@ class TaskManager(Node):
             return
         if self.state == 'APPROACH':
             self.refresh_approach()
+            return
+        if self.state == 'WAIT_VOCAB':
+            if self.time() - self.started >= WAIT_SIM_SEC:
+                self.pending_vocab = None
+                self.set_state('DONE', 'vocabulary_ack_timeout', category=self.category)
             return
         self.release_cooldowns()
         if self.state == 'CANCEL':

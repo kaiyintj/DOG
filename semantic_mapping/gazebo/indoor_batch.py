@@ -58,7 +58,7 @@ def _read_report(run_dir):
 
 def run_batch(manifest, output, *, cases=None,
               nav_params=None, contract=None, contact_plugin=None,
-              allowed_models=('ground',), robot='go2', timeout_wall_sec=900):
+              allowed_models=('ground',), robot='go2', timeout_wall_sec=900, gazebo_uris=None):
     """Run the selected fixed cases, accounting for every attempt and final case."""
     manifest, output = Path(manifest).resolve(), Path(output).resolve()
     declaration = yaml.safe_load(manifest.read_text())
@@ -76,7 +76,8 @@ def run_batch(manifest, output, *, cases=None,
         from semantic_mapping.gazebo.task_acceptance import AcceptanceContract
         accepted_class = AcceptanceContract.from_mapping(contract_data).target_class
         if any(case_definitions[case].get('expected') == 'navigation_success'
-               and case_definitions[case].get('target_class') != accepted_class for case in selected):
+               and case_definitions[case].get('target_class') != accepted_class
+               for case in selected):
             raise ValueError('Acceptance contract target_class does not match the selected cases')
     if nav_params is not None:
         nav_params = Path(nav_params).resolve()
@@ -117,6 +118,8 @@ def run_batch(manifest, output, *, cases=None,
                 if nav_params is not None:
                     command.extend(['--nav-params-file', str(nav_params)])
                 env = dict(environment)
+                if gazebo_uris is not None:
+                    env['GAZEBO_MASTER_URI'] = next(gazebo_uris)
                 if contact_plugin is not None:
                     env['GO2_CONTACT_AUDIT_OUT'] = str(audit)
                 execution = run_attempt(command, folder / 'execution.log', env=env,
@@ -157,6 +160,7 @@ def run_batch(manifest, output, *, cases=None,
                           'query_seen_in_log': query_seen,
                           'remaining_owned_pids': remaining,
                           'result_error': report.get('result_error'),
+                          'gazebo_master_uri': env.get('GAZEBO_MASTER_URI'),
                           'will_retry': bool(retry),
                           'functional_chain_passed': bool(report.get('passed')),
                           'acceptance': acceptance}
@@ -172,15 +176,16 @@ def run_batch(manifest, output, *, cases=None,
                 json.dump({'planned_cases': selected, 'completed_cases': len(finals),
                            'attempt_count': len(attempts), 'per_case': finals,
                            'unstarted_cases': selected[len(finals):],
-                           'functional_chain_passed': sum(r['functional_chain_passed'] for r in finals),
-                           'task_functional_success': sum(bool(r['acceptance'] and
-                               r['acceptance'].get('functional_success')) for r in finals)
-                               if contract_data else None,
-                           'strict_success': sum(bool(r['acceptance'] and
-                               r['acceptance'].get('success')) for r in finals)
-                               if contract_data else None,
-                           'stop_reason': 'owned_process_cleanup_incomplete'
-                               if remaining else None,
+                           'functional_chain_passed': sum(
+                               r['functional_chain_passed'] for r in finals),
+                           'task_functional_success': (sum(
+                               bool(r['acceptance'] and r['acceptance'].get('functional_success'))
+                               for r in finals) if contract_data else None),
+                           'strict_success': (sum(
+                               bool(r['acceptance'] and r['acceptance'].get('success'))
+                               for r in finals) if contract_data else None),
+                           'stop_reason': ('owned_process_cleanup_incomplete'
+                                           if remaining else None),
                            'acceptance_scope': 'explicit_contract' if contract_data else
                            'functional_chain_only'}, summary, ensure_ascii=False, indent=2)
                 summary.write('\n')
@@ -193,10 +198,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--manifest', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--case', action='append', help='Repeat for a declared subset; default all')
+    parser.add_argument('--case', action='append',
+                        help='Repeat for a declared subset; default all')
     parser.add_argument('--nav-params-file', type=Path)
     parser.add_argument('--contract', type=Path, help='Explicit independent acceptance JSON')
-    parser.add_argument('--contact-plugin', type=Path, help='Existing compiled Gazebo audit plugin')
+    parser.add_argument('--contact-plugin', type=Path,
+                        help='Existing compiled Gazebo audit plugin')
     parser.add_argument('--allowed-contact-model', action='append')
     parser.add_argument('--robot', default='go2')
     parser.add_argument('--timeout-wall-sec', type=float, default=900)
@@ -206,7 +213,8 @@ def main(argv=None):
                        contact_plugin=args.contact_plugin,
                        allowed_models=args.allowed_contact_model or ('ground',),
                        robot=args.robot, timeout_wall_sec=args.timeout_wall_sec)
-    print(json.dumps({'completed_cases': len(finals), 'summary': str(args.output / 'summary.json')}))
+    print(json.dumps({'completed_cases': len(finals),
+                      'summary': str(args.output / 'summary.json')}))
     return 1 if any(r['remaining_owned_pids'] for r in finals) else 0
 
 

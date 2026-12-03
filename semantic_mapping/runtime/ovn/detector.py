@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import time
+from threading import Lock
 from unittest.mock import patch
 
 import cv2
@@ -32,6 +33,10 @@ from semantic_mapping.runtime.semantic_projection import (
 )
 from semantic_mapping.runtime.timing import Timing
 
+from .attribute_verification import (
+    ATTRIBUTE_THETA, Siglip, attribute_vote, combined_verdict, foreground_crop,
+)
+from .query_parser import dimensions, load_aliases, query_vocabulary
 from .verification import (
     CLASSES, DEFAULT_VERIFICATION_PARTITION, FRAME_COUNT, PARTITION_FILENAME,
     PARTITION_VARIANTS, THETA, WAIT_SIM_SEC, WORDS,
@@ -98,7 +103,18 @@ class Detector(Node):
             load_verification_partition(Path(vocab_path).with_name(PARTITION_FILENAME))
             if verify_policy != 'none' and self.verification_partition != 'P0' else None
         )
+        vocabulary = self.declare_parameter('query_vocabulary', '').value
+        self.query_aliases = load_aliases(vocabulary or None)
+        self.attribute_config = self.declare_parameter('attribute_config', '').value
+        self.attribute_encoder = None
+        self.attribute_preload = None
+        self.class_mapping = CLASSES
+        self.v2_words = json.loads(Path(vocab_path).read_text()) if verify_policy != 'none' else []
+        self.vocab_category = None
+        self.v2_lock = Lock()
+        self.active_query_id = None
         cache = Path(weights).parent.parent
+        self.clip_cache = cache / 'clip'
         params = yaml.safe_load(Path(config).read_text())
         self.odom = 'odom'
         self.base = params['base_frame']
@@ -106,7 +122,8 @@ class Detector(Node):
         self.floor_reference = params['floor_reference_m']
         self.K = np.asarray(params['camera_k']).reshape(3, 3)
         self.T_lidar2cam = np.eye(4)
-        self.T_lidar2cam[:3, :3] = Rotation.from_quat(params['lidar_to_camera_quaternion']).as_matrix()
+        self.T_lidar2cam[:3, :3] = Rotation.from_quat(
+            params['lidar_to_camera_quaternion']).as_matrix()
         self.T_lidar2cam[:3, 3] = params['lidar_to_camera_translation']
         os.environ.update(YOLO_OFFLINE='true', YOLO_AUTOINSTALL='false',
                           YOLO_CONFIG_DIR=str(cache / 'ultralytics'))
@@ -117,7 +134,7 @@ class Detector(Node):
         with patch.object(clip, 'load', partial(clip.load, download_root=str(cache / 'clip'))):
             self.model.set_classes(list(WORDS))
             if self.verifier is not None:
-                self.verifier.set_classes(json.loads(Path(vocab_path).read_text()))
+                self.verifier.set_classes(self.v2_words)
 
         self.records = Path(record_dir) if record_dir else None
         if self.records is not None:
@@ -131,6 +148,8 @@ class Detector(Node):
             self.verify_results = self.create_publisher(String, '/ovn/verify_result', 10)
             self.create_subscription(String, '/ovn/verify_request', self.verify_request, 10)
 
+        self.active_query_ack = self.create_publisher(String, '/ovn/active_query_ack', 10)
+        self.create_subscription(String, '/ovn/active_query', self.active_query, 10)
         self.bridge = CvBridge()
         self.tf = Buffer(cache_time=Duration(seconds=params['tf_buffer_cache_sec']))
         self.listener = TransformListener(self.tf, self)
@@ -171,16 +190,66 @@ class Detector(Node):
                 lidar = transform(self.tf.lookup_transform(self.odom, frame, cloud_time))
                 camera = transform(self.tf.lookup_transform(
                     self.odom, image.header.frame_id.lstrip('/'), image_time))
-                base_position, _ = transform(self.tf.lookup_transform(self.odom, self.base, cloud_time))
+                base_position, _ = transform(
+                    self.tf.lookup_transform(self.odom, self.base, cloud_time))
             except TransformException:
                 continue
             return stamp, cloud, image, lidar, camera, base_position
         if self.pairs and self.pairs[-1][0] > self.last_stamp:
             self.discards['historical_tf_pending'] += 1
 
-    def verify_request(self, message):
+    def active_query(self, message):
+        """Inject just the requested base category and restore exact legacy words afterward."""
+        query = json.loads(message.data)
+        category = query['category']
+        query_id = query['query_id']
+        if self.active_query_id is not None and query_id < self.active_query_id:
+            return
+        if self.verifier is not None and self.verification_partition != 'P0':
+            self.active_query_ack.publish(String(data=json.dumps(
+                dict(query_id=query['query_id'], category=category, ready=False))))
+            return
+        if query.get('preload_attribute_encoder'):
+            self.schedule_attribute_preload(query_id)
+        if query.get('preload_only'):
+            self.active_query_id = query_id
+            return
         self.clear_verification()
-        self.verification = dict(request=json.loads(message.data),
+        base, expanded, mapping = query_vocabulary(category, self.query_aliases, self.v2_words)
+        import clip
+        try:
+            load_cached = partial(clip.load, download_root=str(self.clip_cache))
+            with patch.object(clip, 'load', load_cached):
+                self.model.set_classes(base)
+                if self.verifier is not None:
+                    with self.v2_lock:
+                        self.verifier.set_classes(expanded)
+        except Exception as exc:
+            self.get_logger().error(f'Vocabulary injection failed: {exc}')
+            self.active_query_ack.publish(String(data=json.dumps(
+                dict(query_id=query['query_id'], category=category, ready=False))))
+            return
+        self.class_mapping = mapping
+        self.vocab_category = category
+        self.active_query_id = query_id
+        self.active_query_ack.publish(String(data=json.dumps(
+            dict(query_id=query['query_id'], category=category, ready=True,
+                 v0_words=base, v2_words=expanded, attribute_words_in_v0=False))))
+
+    def verify_request(self, message):
+        request = json.loads(message.data)
+        query_id = request.get('query_id')
+        # Legacy categories can start a newer query without a vocabulary switch.
+        if (self.active_query_id is not None and query_id is not None
+                and query_id < self.active_query_id):
+            return
+        if (request['category'] not in CLASSES.values()
+                and request['category'] != self.vocab_category):
+            return
+        self.clear_verification()
+        if query_id is not None:
+            self.active_query_id = query_id
+        self.verification = dict(request=request,
                                  requested_ns=self.get_clock().now().nanoseconds, frames=[])
 
     def clear_verification(self):
@@ -188,6 +257,9 @@ class Detector(Node):
             for _, future in self.verification['frames']:
                 if future is not None:
                     future.cancel()
+            task = self.verification.get('attribute_future')
+            if task is not None:
+                task.cancel()
         self.verification = None
 
     def append_record(self, name, value):
@@ -211,13 +283,16 @@ class Detector(Node):
 
     def predict_expanded(self, bgr, stamp, waiting):
         started = time.time_ns()
-        self.timing.emit('v2_begin', wall_ns=started, image_ns=stamp, queue_waiting_at_submit=waiting)
-        result = self.verifier.predict(bgr, device=0, imgsz=640, conf=.25, verbose=False)[0]
+        self.timing.emit('v2_begin', wall_ns=started, image_ns=stamp,
+                         queue_waiting_at_submit=waiting)
+        with self.v2_lock:
+            result = self.verifier.predict(bgr, device=0, imgsz=640, conf=.25, verbose=False)[0]
         expanded = self.detection_records(result, result.boxes.data.cpu().numpy())
-        self.timing.emit('v2', start_wall_ns=started, image_ns=stamp, queue_waiting_at_submit=waiting)
+        self.timing.emit('v2', start_wall_ns=started, image_ns=stamp,
+                         queue_waiting_at_submit=waiting)
         return expanded
 
-    def capture_verification_frame(self, stamp, bgr, camera, v0, filename):
+    def capture_verification_frame(self, stamp, bgr, camera, v0, filename, attribute_input=None):
         frames = self.verification['frames']
         request = self.verification['request']
         height, width = bgr.shape[:2]
@@ -226,34 +301,176 @@ class Detector(Node):
                       for _, future in frames) if self.timing else None
         future = (self.verify_worker.submit(self.predict_expanded, bgr.copy(), stamp, waiting)
                   if projected is not None else None)
-        frames.append((dict(stamp_ns=stamp, rgb=filename, projected_box=projected, v0=v0), future))
+        frame = dict(stamp_ns=stamp, rgb=filename, projected_box=projected, v0=v0)
+        if attribute_input is not None:
+            frame['_attribute_input'] = attribute_input
+        frames.append((frame, future))
+
+    def schedule_attribute_preload(self, query_id):
+        """Queue the one model loader on the same worker used for verification."""
+        future = self.attribute_preload
+        if future is not None and not future.done():
+            future.add_done_callback(partial(self.attribute_preload_done, query_id))
+            return
+        if self.attribute_encoder is not None or self.verify_worker is None:
+            self.publish_preload_status(query_id, self.attribute_encoder is not None)
+            return
+        self.attribute_preload = self.verify_worker.submit(
+            self.preload_attribute_encoder, query_id)
+        self.attribute_preload.add_done_callback(partial(self.attribute_preload_done, query_id))
+
+    def attribute_preload_done(self, query_id, future):
+        if not future.cancelled():
+            self.publish_preload_status(query_id, future.result())
+
+    def publish_preload_status(self, query_id, ready):
+        self.active_query_ack.publish(String(data=json.dumps(
+            dict(query_id=query_id, attribute_preload_done=True, ready=ready))))
+
+    def preload_attribute_encoder(self, query_id):
+        """Load SigLIP on the worker and record failure without disturbing the ROS callback."""
+        start_sim_ns = self.get_clock().now().nanoseconds
+        start = time.perf_counter()
+        error = None
+        try:
+            self.attribute_encoder = Siglip(self.attribute_config)
+        except Exception as exc:
+            error = str(exc)
+            self.get_logger().error(f'SigLIP preload failed: {exc}')
+        else:
+            self.get_logger().info('Stage 2 local SigLIP FP16 loaded for attribute query')
+        self.append_record('attribute_preload.jsonl', dict(
+            query_id=query_id, start_sim_ns=start_sim_ns,
+            end_sim_ns=self.get_clock().now().nanoseconds,
+            encoder_load_ms=(time.perf_counter() - start) * 1000,
+            ready=self.attribute_encoder is not None, error=error))
+        return self.attribute_encoder is not None
+
+    def score_attributes(self, verified, inputs, request):
+        started = time.perf_counter()
+        dims = dimensions(request['attribute_query'])
+        crops, infos = [], []
+        for frame, data in zip(verified, inputs):
+            anchor = (frame.get('v0_candidate') or {}).get('box')
+            if data is None:
+                crop, info = None, dict(crop_source='raw_bbox', points=None, reason='no_input')
+            else:
+                bgr, xyz, pixels, camera, floor = data
+                located = (lift(anchor, pixels, xyz, camera, floor)
+                           if anchor is not None and xyz is not None and floor is not None
+                           else None)
+                crop, info = foreground_crop(bgr, anchor, xyz, pixels, located)
+            crops.append(crop)
+            infos.append(info)
+        preprocess_ms = (time.perf_counter() - started) * 1000
+        begin = time.perf_counter()
+        if self.attribute_encoder is None:
+            scores = [dict.fromkeys(dims) for _ in crops]
+        else:
+            scores = self.attribute_encoder.score(request['category'], dims, crops)
+        self.append_record('attribute_profile.jsonl', dict(
+            request_id=request['request_id'], query_id=request.get('query_id'),
+            crop_preprocess_ms=preprocess_ms, encoder_load_ms=0.,
+            encoder_ready=self.attribute_encoder is not None,
+            inference_wall_ms=(time.perf_counter() - begin) * 1000,
+            total_wall_ms=(time.perf_counter()-started)*1000,
+            valid_crops=sum(crop is not None for crop in crops),
+            lidar_crops=sum(info['crop_source'] == 'lidar_fg' for info in infos)))
+        for frame, info, values in zip(verified, infos, scores):
+            frame['foreground'] = info
+            frame['crop_source'] = info['crop_source']
+            frame['attribute_votes'] = {dim: attribute_vote(values[dim], target)
+                                        for dim, target in dims.items()}
+        return verified
+
+    def publish_verification(self, request, verified):
+        # Preserve the original response schema for unqualified categories.
+        complete = len(verified) == FRAME_COUNT
+        verdict = viewpoint_verdict(verified) if complete else 'NO_EVIDENCE'
+        response = dict(request, verdict=verdict, frames=verified)
+        response.update(s=viewpoint_score(verified) if complete else None,
+                        verification_partition=self.verification_partition,
+                        theta=THETA)
+        if request.get('attribute_query'):
+            response.update(combined_verdict(verified, request['attribute_query']),
+                            attribute_theta=ATTRIBUTE_THETA, foreground_style='tight',
+                            obs_gate=False)
+        self.append_record('verify.jsonl', response)
+        self.verify_results.publish(String(data=json.dumps(response, ensure_ascii=False)))
+        self.verification = None
 
     def poll_verification(self):
         pending = self.verification
         if pending is None:
             return
-        frames = pending['frames']
-        if len(frames) == FRAME_COUNT and all(future is None or future.done() for _, future in frames):
-            request = pending['request']
-            verified = []
-            for frame, future in frames:
-                expanded = future.result() if future is not None else []
-                decision = verify_frame(request['category'], frame['projected_box'], frame.pop('v0'),
-                                        expanded, verification_partition=self.verification_partition,
-                                        partition_table=self.partition_table)
-                verified.append(dict(frame, v2_detections=expanded, **decision))
-            response = dict(request, verdict=viewpoint_verdict(verified), frames=verified)
-            response.update(s=viewpoint_score(verified), verification_partition=self.verification_partition,
-                            theta=THETA)
-            self.append_record('verify.jsonl', response)
-            self.verify_results.publish(String(data=json.dumps(response, ensure_ascii=False)))
-            self.verification = None
-        elif self.get_clock().now().nanoseconds - pending['requested_ns'] >= WAIT_SIM_SEC * 1e9:
+        if self.get_clock().now().nanoseconds - pending['requested_ns'] >= WAIT_SIM_SEC * 1e9:
             self.clear_verification()
+            return
+        frames = pending['frames']
+        task = pending.get('attribute_future')
+        if task is not None:
+            if task.done():
+                # A model/cache/inference error is not a valid attribute rejection or success.
+                try:
+                    verified = task.result()
+                except Exception as exc:
+                    self.get_logger().error(f'SigLIP attribute inference failed: {exc}')
+                    verified = pending['verified']
+                    for frame in verified:
+                        frame.update(attribute_votes={}, crop_source='not_evaluated',
+                                     foreground=dict(reason='attribute_inference_error'))
+                self.publish_verification(pending['request'], verified)
+            return
+        if len(frames) == FRAME_COUNT and all(
+                future is None or future.done() for _, future in frames):
+            request = pending['request']
+            verified, inputs = [], []
+            for frame, future in frames:
+                try:
+                    expanded = future.result() if future is not None else []
+                except Exception as exc:
+                    self.get_logger().error(f'V2 verification inference failed: {exc}')
+                    expanded = []
+                inputs.append(frame.pop('_attribute_input', None))
+                extra = (dict(class_mapping=self.class_mapping)
+                         if request['category'] not in CLASSES.values() else {})
+                decision = verify_frame(
+                    request['category'], frame['projected_box'], frame.pop('v0'), expanded,
+                    verification_partition=self.verification_partition,
+                    partition_table=self.partition_table, **extra)
+                verified.append(dict(frame, v2_detections=expanded, **decision))
+            if request.get('attribute_query') and viewpoint_verdict(verified) == 'ACCEPT':
+                pending['verified'] = verified
+                pending['attribute_future'] = self.verify_worker.submit(
+                    self.score_attributes, verified, inputs, request)
+                return
+            if request.get('attribute_query'):
+                for frame in verified:
+                    frame.update(attribute_votes={}, crop_source='not_evaluated',
+                                 foreground=dict(reason='category_gate_not_accepted'))
+            # Call via class for the original SimpleNamespace regression tests.
+            Detector.publish_verification(self, request, verified)
+
+    def geometry(self, cloud, lidar, camera, base_position, shape):
+        lidar_position, lidar_rotation = lidar
+        camera_position, _ = camera
+        points = parse_livox_points(cloud)
+        mask, u, v = project_points_pinhole(points, self.T_lidar2cam, self.K, *shape)
+        xyz = lidar_rotation.apply(points) + lidar_position
+        if self.floor_reference > 0:
+            floor = base_position[2] - self.floor_reference
+        elif len(xyz):
+            near = np.linalg.norm(xyz[:, :2] - base_position[:2], axis=1) < 2.
+            floor = np.percentile(xyz[near, 2] if near.any() else xyz[:, 2], 5)
+        else:
+            floor = None
+        pixels = np.column_stack((u[mask], v[mask]))
+        return xyz[mask], pixels, camera_position, floor
 
     def process(self):
         self.poll_verification()
-        collecting = self.verification is not None and len(self.verification['frames']) < FRAME_COUNT
+        collecting = (self.verification is not None
+                      and len(self.verification['frames']) < FRAME_COUNT)
         pair = self.ready_pair(collecting)
         if pair is None:
             return
@@ -272,32 +489,31 @@ class Detector(Node):
         self.runtimes.append(inference_ms)
         if self.timing:
             self.timing.emit('v0', start_wall_ns=wall, image_ns=stamp, inference_ms=inference_ms)
+        geometry = None
+        attribute_input = None
+        if collecting and self.verification['request'].get('attribute_query'):
+            geometry = self.geometry(cloud, lidar, camera, base_position, bgr.shape[:2])
+            attribute_input = (bgr.copy(), *geometry)
         if self.records is not None or collecting:
             v0 = self.detection_records(boxes, detected)
             filename = self.record_frame(stamp, bgr, v0, inference_ms)
             if collecting:
-                self.capture_verification_frame(stamp, bgr, camera, v0, filename)
+                self.capture_verification_frame(stamp, bgr, camera, v0, filename, attribute_input)
         self.processed += 1
         now = self.get_clock().now().nanoseconds / 1e9
         if self.started is None:
             self.started = now
-        points = parse_livox_points(cloud)
-        mask, u, v = project_points_pinhole(points, self.T_lidar2cam, self.K, *bgr.shape[:2])
-        xyz = lidar_rotation.apply(points) + lidar_position
-        if self.floor_reference > 0:
-            floor = base_position[2] - self.floor_reference
-        elif len(xyz):
-            near = np.linalg.norm(xyz[:, :2] - base_position[:2], axis=1) < 2.
-            floor = np.percentile(xyz[near, 2] if near.any() else xyz[:, 2], 5)
-        else:
+        if geometry is None:
+            geometry = self.geometry(cloud, lidar, camera, base_position, bgr.shape[:2])
+        xyz, pixels, camera_position, floor = geometry
+        if floor is None:
             return
         result = []
-        pixels = np.column_stack((u[mask], v[mask]))
         for *box, score, index in detected:
-            group = CLASSES.get(boxes.names[int(index)])
+            group = self.class_mapping.get(boxes.names[int(index)])
             if group is None:
                 continue
-            data = lift(box, pixels, xyz[mask], camera_position, floor)
+            data = lift(box, pixels, xyz, camera_position, floor)
             if data is None:
                 self.discards['insufficient_object_points'] += 1
                 continue

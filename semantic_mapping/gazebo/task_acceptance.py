@@ -121,7 +121,8 @@ def line_of_sight(truth, triangles, occluders, camera=DEFAULT_CAMERA):
         candidates = candidates[np.random.default_rng(0).choice(
             len(candidates), camera.max_rays, replace=False)]
     if len(occluders):
-        lo, hi = np.minimum(candidates.min(0), origin) - .05, np.maximum(candidates.max(0), origin) + .05
+        lo = np.minimum(candidates.min(0), origin) - .05
+        hi = np.maximum(candidates.max(0), origin) + .05
         occluders = occluders[np.all((occluders.max(1) >= lo)
                                      & (occluders.min(1) <= hi), axis=1)]
     result.update(rays_tested=len(candidates),
@@ -202,7 +203,8 @@ def evaluate_task(recording, references, occluders, contract, contact=None,
         'action_succeeded': bool(action), 'stop_passed': stopped,
         'goals_published': len(goals), 'target_published': bool(recording.get('target_poses')),
         'nearest_target_id': measurements[0]['instance_id'] if measurements else None,
-        'base_to_target_footprint_xy_m': measurements[0]['distance_xy_m'] if measurements else None,
+        'base_to_target_footprint_xy_m': (
+            measurements[0]['distance_xy_m'] if measurements else None),
         'selected_target_id': qualifying[0]['instance_id'] if qualifying else None,
         'same_instance_radius_and_los': bool(qualifying), 'targets': measurements,
         'safety': safety, 'contact': coverage,
@@ -233,8 +235,12 @@ def load_world_geometry(case, target_class):
     """Load explicit visual GT; skipped occluders remain disclosed."""
     from semantic_mapping.offline.static_geometry import load_target_references
 
+    target_color = case.get('target_color')
+    eligible = {entry['id'] for entry in case['targets']
+                if entry['class'] == target_class
+                and (not target_color or entry.get('color') == target_color)}
     refs = {name: ref for name, ref in load_target_references(case).items()
-            if ref.class_name == target_class}
+            if name in eligible}
     world = ET.parse(case['world_path']).getroot().find('world')
     occluders, skipped = {}, []
     target_by_model = {entry['gazebo_model']: entry['id'] for entry in case['targets']}
@@ -247,7 +253,8 @@ def load_world_geometry(case, target_class):
         entry = {'id': name, 'class': 'occluder', 'asset': uri, 'gazebo_model': name,
                  'pose': pose}
         try:
-            ref = load_target_references({'world_path': case['world_path'], 'targets': [entry]})[name]
+            ref = load_target_references({
+                'world_path': case['world_path'], 'targets': [entry]})[name]
         except (OSError, ValueError, AttributeError, TypeError, ET.ParseError):
             skipped.append(name)
             continue

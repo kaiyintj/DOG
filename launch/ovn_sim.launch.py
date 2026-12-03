@@ -24,7 +24,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('ovn_config', default_value=str(share / 'config/ovn_sim.yaml')),
         DeclareLaunchArgument('verify_policy', default_value='none', choices=VERIFY_POLICIES),
-        DeclareLaunchArgument('verification_partition', default_value=DEFAULT_VERIFICATION_PARTITION,
+        DeclareLaunchArgument('verification_partition',
+                              default_value=DEFAULT_VERIFICATION_PARTITION,
                               choices=PARTITION_VARIANTS),
         DeclareLaunchArgument('record_dir', default_value=''),
         DeclareLaunchArgument('evidence_mode', default_value='bounded_views',
@@ -39,15 +40,21 @@ def generate_launch_description():
                  'record_dir': ParameterValue(LaunchConfiguration('record_dir'), value_type=str),
                  'verify_policy': LaunchConfiguration('verify_policy'),
                  'verification_partition': LaunchConfiguration('verification_partition'),
-                 'verification_vocabulary': str(share / 'config/benchmark/small_house_g3_v2_20261114.json'),
+                 'verification_vocabulary': str(
+                     share / 'config/benchmark/small_house_g3_v2_20261114.json'),
+                 'query_vocabulary': str(share / 'config/ovn_vocabulary.yaml'),
+                 'attribute_config': str(share / 'config/attribute_ovn.yaml'),
              }]),
         Node(package='semantic_mapping', executable='ovn_instance_map_node',
-             output='screen', parameters=[common, {'evidence_mode': LaunchConfiguration('evidence_mode')}]),
+             output='screen',
+             parameters=[common, {'evidence_mode': LaunchConfiguration('evidence_mode')}]),
         Node(package='semantic_mapping', executable='ovn_task_manager_node',
              output='screen', parameters=[common, {
                  'explore_enabled': ParameterValue(
                      LaunchConfiguration('ovn_explore_enabled'), value_type=bool),
                  'verify_policy': LaunchConfiguration('verify_policy'),
                  'ovn_config': LaunchConfiguration('ovn_config'),
+                 'query_vocabulary': str(share / 'config/ovn_vocabulary.yaml'),
+                 'verification_partition': LaunchConfiguration('verification_partition'),
              }]),
     ])

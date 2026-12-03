@@ -2,7 +2,19 @@
 
 在 ROS 2 Humble 和 Gazebo Classic 中运行 Go2 低机位室内开放词汇目标导航（OVN）。YOLO-World 检测与 RGB/LiDAR 投影生成三维实例候选，任务节点可在发出接近目标前执行原地复核。FAST-LIO 提供定位，Nav2 负责规划与控制。
 
-当前查询入口支持 `chair`、`table`、`sofa` 和 `bed`。正式闭环评测覆盖 Small House 的 `chair`、`table` 和 G4.3 Hospital 的 `chair`、`sofa`；医院 `table`、`bed` 仅作准入复测或诊断，未纳入医院正式矩阵。Nav2 使用 LiDAR 几何代价地图，速度平滑器直接将控制命令发到 `/cmd_vel_champ`。复核方法、实验结果与便携数据见[论文资料](docs/paper/README.md)。
+论文冻结基准见发布分支 `publish/ovn-20261129`，覆盖 Small House 的 `chair`、`table` 和 G4.3 Hospital 的 `chair`、`sofa`。医院 `table`、`bed` 用于准入复测或诊断。复核方法、结果与便携数据见[论文资料](docs/paper/README.md)。
+
+本分支扩展了 `/text_query` 的单物体查询。可发送 `chair`、`red chair`、`red wooden chair`，或 JSON `{"category":"chair","color":"red","attributes":["wooden"]}`。颜色、材质与风格各最多指定一项。跨物体空间关系如 `chair next to table` 不受支持。
+
+[扩展词表](config/ovn_vocabulary.yaml)提供基础类和同义词。词表外的合规物体名也可作为基础类，经 `WAIT_VOCAB` → `active_query_ready` 注入当前查询的 V0/V2 词表。Static-P0 属性查询开始时经 `/ovn/active_query` 异步预加载[本地 ViT-B-16-SigLIP webli FP16 缓存](config/attribute_ovn.yaml)。`VERIFY_LOOK` 等待预加载结束，随后才启动 `VERIFY_WAIT` 的 10 仿真秒窗口。类别 Step A 通过后执行属性评分。纯类别查询不触发 SigLIP 加载，`verify_policy:=none` 会关闭整个复核流程并禁用属性查询。操作示例见[运行手册](docs/RUNBOOK.md#查询目标)。
+
+### 已验证范围与已知限制
+
+- Stage 2 的 26/26 原版纯类别回归用例均确认零 SigLIP 加载。
+- Stage 2c 受控双椅的 6 个彩色回合均到达目标附近，`wait_timeout`、错色发布、禁止接触均为 0。冻结的 Nav2 `PositionGoalChecker` 不约束终末朝向，独立严格验收通过 1/6，其余回合同实例视线检查未通过。
+- Stage 2d 在原版 Small House 实测了词表注入与静态复核链路。扩展类在冻结 V2 检测置信度 `conf=0.25` 下未通过静态验收门，计划中的正式导航回合完成 0/4。
+- 低光照下的黑、白、灰存在颜色歧义。材质和风格已覆盖解析、在线评分与单测，严格的属性 benchmark 验收目前仅覆盖颜色。
+- `raw_bbox` 可在已同步的 RGB+LiDAR 帧内处理目标点云稀疏、投影覆盖不足或 3D lift 失败，传感器同步门控沿用基线。在线任务判定读取 TaskManager 的 `verification_decision`，通过 `query_id` 和 `request_id` 对应感知侧 `verify.jsonl` 原始复核记录。
 
 ## 启动 Small House
 

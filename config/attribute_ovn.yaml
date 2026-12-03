@@ -1,0 +1,6 @@
+# Stage 1c research-authorized frozen selection (2026-12-01).
+model: ViT-B-16-SigLIP
+tag: webli
+weight_path: /home/yk/ws/.cache/ovn_stage1c_encoder/hub/models--timm--ViT-B-16-SigLIP/snapshots/41f575766f40e752fdd1383e9565b7f02388c1c4/open_clip_model.safetensors
+tokenizer_dir: /home/yk/ws/.cache/ovn_stage1c_encoder/tokenizer
+precision: fp16

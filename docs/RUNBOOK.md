@@ -42,7 +42,7 @@ ros2 launch semantic_mapping semantic_sim.launch.py \
 
 ### 查询目标
 
-终端 2 确认导航与检测节点就绪，再发送一次 `chair` 或 `table`。使用了自定义 ROS 域时，同时替换下面的 `ROS_DOMAIN_ID`。
+终端 2 确认导航与检测节点就绪，再从以下示例中选择一条查询。使用了自定义 ROS 域时，同时替换下面的 `ROS_DOMAIN_ID`。
 
 ```bash
 source /opt/ros/humble/setup.bash
@@ -53,9 +53,38 @@ ros2 topic info /ovn/observations
 ros2 topic pub --once /text_query std_msgs/msg/String '{data: chair}'
 ```
 
-`/ovn/status` 记录查询、候选和复核状态，`/query_target_pose` 是目标实例估计，`/goal_pose` 是提交给 Nav2 的接近点。复核使用 `/ovn/verify_request` 与 `/ovn/verify_result`。可再开一个同域终端观察这些话题。速度链可通过 `ros2 topic info /cmd_vel_champ --verbose` 确认，导航模式由 `velocity_smoother` 发布最终速度。
+属性查询支持短语或 JSON，任选一条：
+
+```bash
+ros2 topic pub --once /text_query std_msgs/msg/String '{data: "blue chair"}'
+ros2 topic pub --once /text_query std_msgs/msg/String '{data: "red wooden chair"}'
+ros2 topic pub --once /text_query std_msgs/msg/String 'data: >-
+  {"category":"chair","color":"red","attributes":["wooden"]}'
+```
+
+`category` 是单个基础类。`color` 可选，也可用单元素 `colors` 数组。`attributes` 可选，例如 `["wooden","modern"]`。颜色、材质与风格各限一项。跨物体关系如 `chair next to table` 会被拒绝。
+
+[扩展词表](../config/ovn_vocabulary.yaml)登记基础类别和同义词，例如 `fridge` 映射为 `refrigerator`。查询已登记扩展类或词表外的新基础类时，任务进入 `WAIT_VOCAB`。检测节点为当前查询更新 V0/V2 基础词表，返回 `active_query_ready` 和 `v0_words`。属性词只用于属性复核。
+
+属性复核读取[冻结配置](../config/attribute_ovn.yaml)的本地缓存：
+
+- 模型 `/home/yk/ws/.cache/ovn_stage1c_encoder/hub/models--timm--ViT-B-16-SigLIP/snapshots/41f575766f40e752fdd1383e9565b7f02388c1c4/open_clip_model.safetensors`
+- 分词器 `/home/yk/ws/.cache/ovn_stage1c_encoder/tokenizer`
+
+使用 `verify_policy:=static verification_partition:=P0` 才能发送属性查询。属性查询开始时经 `/ovn/active_query` 异步预加载 SigLIP。`VERIFY_LOOK` 等待预加载结束，随后才启动 `VERIFY_WAIT` 的 10 仿真秒窗口。类别 Step A 通过后执行属性评分。纯类别查询不触发 SigLIP 加载。兼容入口 `verify_policy:=none` 关闭全部复核，此时使用纯类别查询。
+
+属性复核在已同步的 RGB+LiDAR 帧内使用 LiDAR 前景。目标点云稀疏、投影覆盖不足或 3D lift 失败时回退到 `raw_bbox`，传感器同步与 TF 门控沿用基线。
+
+`/ovn/status` 记录查询、候选和复核状态，`/query_target_pose` 是目标实例估计，`/goal_pose` 是提交给 Nav2 的接近点。复核使用 `/ovn/verify_request` 与 `/ovn/verify_result`。以 `/ovn/status` 上 TaskManager 的 `verification_decision` 作为在线任务最终判定，通过 `query_id` 和 `request_id` 对应感知侧 `record_dir/verify.jsonl` 原始复核记录。可再开一个同域终端观察这些话题。速度链可通过 `ros2 topic info /cmd_vel_champ --verbose` 确认，导航模式由 `velocity_smoother` 发布最终速度。
 
 `navigation_enabled:=false` 可用于观察模式。打开 `rviz:=true` 可在定位就绪后查看 FAST-LIO；固定坐标系用 `odom`。
+
+### 已验证范围与已知限制
+
+- 论文冻结 G4.2/G4.3 使用发布分支 `publish/ovn-20261129` 的代码、清单与合同。Stage 2 的 26/26 原版纯类别回归用例均确认零 SigLIP 加载。
+- Stage 2c（`20261202_190422_63510`）受控双椅 6 个彩色回合均到达目标附近，`wait_timeout`、错色发布、禁止接触均为 0。冻结的 Nav2 `PositionGoalChecker` 不约束终末朝向，独立严格验收通过 1/6，其余回合同实例视线检查未通过。
+- Stage 2d（`20261202_195324_93206`）实测了词表注入与静态复核链路。扩展类在原版 Small House 受冻结 V2 检测置信度 `conf=0.25` 限制，未通过静态验收门，计划中的正式导航回合完成 0/4。
+- 黑、白、灰在低光照下有歧义。材质与风格覆盖解析、在线评分与单测，严格的属性 benchmark 验收目前仅覆盖颜色。
 
 ## 3. 运行已有 OVN 案例
 
